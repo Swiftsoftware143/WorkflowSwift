@@ -36,27 +36,31 @@ pub async fn coreswift_status(
     // The account's OWN switch, so the Integration Center can render the real state instead of
     // guessing (kanban t_4b20c221). `enabled` is what every capture door honours.
     let sync = load_sync_settings(&state, aid).await;
+    // `mapping` is returned too, so the console can re-render the rules that were saved instead of
+    // making the customer re-type them on every visit (Zapier-style field mapping).
+    let sync_json = json!({
+        "enabled": sync.enabled,
+        "list_id": sync.list_id,
+        "tags": sync.tags,
+        "mapping": sync
+            .mapping
+            .iter()
+            .map(|m| json!({"from": m.from, "to": m.to}))
+            .collect::<Vec<_>>(),
+    });
 
     match conn {
         Some((_key, base_url)) => Ok(Json(json!({
             "provider": "coreswift",
             "connected": true,
             "base_url": base_url,
-            "sync": {
-                "enabled": sync.enabled,
-                "list_id": sync.list_id,
-                "tags": sync.tags,
-            },
+            "sync": sync_json,
         }))),
         None => Ok(Json(json!({
             "provider": "coreswift",
             "connected": false,
             "base_url": serde_json::Value::Null,
-            "sync": {
-                "enabled": sync.enabled,
-                "list_id": sync.list_id,
-                "tags": sync.tags,
-            },
+            "sync": sync_json,
         }))),
     }
 }
@@ -87,34 +91,30 @@ pub async fn coreswift_sync_put(
             AppError::BadRequest("coreswift_sync: `enabled` must be true or false".into())
         })?;
     // A list id the hub cannot parse is refused rather than dropped: silently storing a bad id would
-    // put every future lead OUTSIDE the list the workspace chose.
-    let list_id = match obj.get("list_id") {
-        None | Some(Value::Null) => None,
-        Some(v) => {
-            let text = v
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| {
-                    AppError::BadRequest(
-                        "coreswift_sync: `list_id` must be a CoreSwift list id (\"\" for none)"
-                            .into(),
-                    )
-                })?;
-            if Uuid::parse_str(text).is_err() {
-                return Err(AppError::BadRequest(
-                    "coreswift_sync: `list_id` must be a CoreSwift list id (uuid)".into(),
-                ));
-            }
-            Some(text.to_string())
-        }
-    };
+    // put every future lead OUTSIDE the list the workspace chose. An EMPTY string is not a bad id —
+    // the console's "No list — into the CRM only" option submits exactly "", so "" means NONE. This
+    // arm lives once, in `coreswift_external::parse_list_id`.
+    let list_id = crate::handlers::coreswift_external::parse_list_id(obj.get("list_id"))
+        .map_err(AppError::BadRequest)?;
     let tags_raw = match obj.get("tags") {
         None | Some(Value::Null) => json!([]),
         Some(v) if v.is_array() => v.clone(),
         Some(_) => {
             return Err(AppError::BadRequest(
                 "coreswift_sync: `tags` must be a list of tag names".into(),
+            ))
+        }
+    };
+    // Zapier-style field mapping. The normaliser below owns the per-rule rules (max 30, 80 chars
+    // per side, duplicates collapsed, unknown sources dropped); this arm only refuses a value that
+    // is not a list at all, so a typo is answered in words instead of silently dropped.
+    let mapping_raw = match obj.get("mapping") {
+        None | Some(Value::Null) => json!([]),
+        Some(v) if v.is_array() => v.clone(),
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "coreswift_sync: `mapping` must be a list of {\"from\": \"...\", \"to\": \"...\"} rules"
+                    .into(),
             ))
         }
     };
@@ -137,21 +137,30 @@ pub async fn coreswift_sync_put(
         "enabled": enabled,
         "list_id": list_id,
         "tags": tags_raw,
+        "mapping": mapping_raw,
     }));
+    let mapping_json: Vec<Value> = normalised
+        .mapping
+        .iter()
+        .map(|m| json!({"from": m.from, "to": m.to}))
+        .collect();
     let stored = json!({
         "enabled": normalised.enabled,
         "list_id": normalised.list_id,
         "tags": normalised.tags,
+        "mapping": &mapping_json,
     });
     write_sync_settings(&state, aid, &stored).await?;
 
-    tracing::info!(%aid, enabled = normalised.enabled, "coreswift lead-sync switch written");
+    tracing::info!(%aid, enabled = normalised.enabled, mappings = normalised.mapping.len(),
+                   "coreswift lead-sync switch written");
     Ok(Json(json!({
         "message": "Lead sync updated",
         "sync": {
             "enabled": normalised.enabled,
             "list_id": normalised.list_id,
             "tags": normalised.tags,
+            "mapping": mapping_json,
         },
     })))
 }

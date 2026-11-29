@@ -687,6 +687,18 @@
         <code>coreswift_sync_status</code> / <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>,
         and a CoreSwift failure is queued and retried automatically (a retry updates the same person — CoreSwift
         matches on email, so nothing is duplicated). An account with no CoreSwift key cannot switch it on.</li>
+      <li><strong>CoreSwift field mapping (Zapier-style)</strong>: below the tags, the <em>Field mapping</em>
+        list on that same box sends a value from your lead to a CoreSwift field. Each rule takes a source —
+        <code>name</code>, <code>email</code>, <code>phone</code>, <code>company</code>, or
+        <code>field:&lt;answer key&gt;</code> for a captured value (for example
+        <code>field:company_size</code>) — and lands it in a CoreSwift field you name. A name that is not one of
+        CoreSwift's contact columns (first name, last name, email, phone, company) becomes a custom field, created
+        the first time a value lands in it. A rule fills a gap and never overwrites a value the capture already
+        supplied. The rules are stored in the same <code>coreswift_sync</code> document
+        (<code>"mapping":[{"from":"field:company_size","to":"Company Size"}]</code>), are accepted by
+        <code>PUT /api/v1/integrations/coreswift/sync</code>, and come back in
+        <code>GET /integrations/coreswift/status</code> under <code>sync.mapping</code>. Up to 30 rules;
+        duplicates are collapsed and a rule naming an unknown source is dropped.</li>
       <li><strong>Integration targets</strong> (<code>/integration-targets</code>) are the configured destinations a run can push
         to. A target routes by EITHER a literal <code>webhook_url</code> OR a <code>provider_preset</code> chosen from the
         provider catalogue (<code>GET /provider-presets</code>); the admin console's <strong>Integrations →

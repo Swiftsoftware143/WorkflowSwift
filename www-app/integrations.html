@@ -88,9 +88,11 @@ async function api(path, method, body){
 var CATALOGUE = [], KEYS = {};
 
 // The pinned CoreSwift integration's LEAD-SYNC switch (kanban t_231534ac / t_4b20c221).
-//   {enabled, list_id, tags, connected} — read from the connector's own status route, written by
-//   PUT /integrations/coreswift/sync. ABSENT or off means captures stay inside WorkflowSwift.
-var SYNC = {enabled:false, list_id:null, tags:[], connected:false};
+//   {enabled, list_id, tags, mapping, connected} — read from the connector's own status route,
+//   written by PUT /integrations/coreswift/sync. ABSENT or off means captures stay inside
+//   WorkflowSwift. `mapping` is the Zapier-style field mapping (David: "they should have zapier like
+//   mapping"): [{"from":"field:company_size","to":"Company Size"}, ...].
+var SYNC = {enabled:false, list_id:null, tags:[], mapping:[], connected:false};
 
 function keyFor(p){ return KEYS[String(p).toLowerCase()] || null; }
 
@@ -104,10 +106,11 @@ async function loadSync(){
       enabled: !!s.enabled,
       list_id: s.list_id || null,
       tags: (s.tags && s.tags.length) ? s.tags : [],
+      mapping: (s.mapping && s.mapping.length) ? s.mapping : [],
       connected: !!(st && st.connected)
     };
   } catch(e){
-    SYNC = {enabled:false, list_id:null, tags:[], connected:false};
+    SYNC = {enabled:false, list_id:null, tags:[], mapping:[], connected:false};
   }
 }
 
@@ -127,6 +130,15 @@ function syncBoxHtml(){
   h += '<select id="sync-list" class="input sync-list"><option value="">No list — into the CRM only</option></select>';
   h += '<label for="sync-tags">Extra tags (optional, comma separated)</label>';
   h += '<input id="sync-tags" class="input sync-tags" value="' + esc(tags) + '" placeholder="e.g. webinar-2026" autocomplete="off">';
+  h += '<div style="margin-top:14px"><label>Field mapping</label>';
+  h += '<p class="muted" style="margin:4px 0 6px">Send a value from your lead to a CoreSwift field. '
+     + 'Use <code>field:&lt;answer key&gt;</code> for a captured value — e.g. <code>field:company_size</code> → '
+     + '<code>Company Size</code>. CoreSwift creates the field the first time a value lands in it. A rule fills '
+     + 'a gap: it never overwrites a value the capture already supplied.</p>';
+  h += '<datalist id="sync-src"><option value="name"><option value="email"><option value="phone">'
+     + '<option value="company"><option value="field:"></datalist>';
+  h += '<div class="sync-map"></div>';
+  h += '<div style="margin-top:8px"><button type="button" class="btn gray sm sync-map-add">+ Add mapping</button></div></div>';
   h += '<div style="margin-top:14px"><button class="btn sm sync-save">Save lead sync</button></div>';
   h += '<div class="sync-result muted" style="margin-top:8px"></div>';
   h += '</div>';
@@ -141,6 +153,39 @@ function wireSync(card){
   var tg = card.querySelector('.sync-tags');
   var save = card.querySelector('.sync-save');
   var res = card.querySelector('.sync-result');
+
+  // The Zapier-style mapping rows. Each row is one rule: a source (`name`/`email`/`phone`/
+  // `company`/`field:<answer key>`) and the CoreSwift field it lands in. Rendered from what the
+  // SERVER returned so a saved mapping survives the next visit.
+  var mapBox = card.querySelector('.sync-map');
+  var addBtn = card.querySelector('.sync-map-add');
+  function mapRow(from, to){
+    var row = document.createElement('div');
+    row.className = 'sync-map-row';
+    row.style.cssText = 'display:flex;gap:6px;margin:4px 0;align-items:center';
+    var f = document.createElement('input');
+    f.className = 'input sync-from';
+    f.setAttribute('list', 'sync-src');
+    f.placeholder = 'field:answer_key';
+    f.value = from || '';
+    var arrow = document.createElement('span');
+    arrow.textContent = '→';
+    arrow.style.opacity = '0.6';
+    var t = document.createElement('input');
+    t.className = 'input sync-to';
+    t.placeholder = 'CoreSwift field';
+    t.value = to || '';
+    var del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'btn red sm sync-map-del';
+    del.title = 'Remove';
+    del.textContent = '✕';
+    del.onclick = function(){ row.remove(); };
+    row.appendChild(f); row.appendChild(arrow); row.appendChild(t); row.appendChild(del);
+    mapBox.appendChild(row);
+  }
+  (SYNC.mapping || []).forEach(function(m){ mapRow(m.from, m.to); });
+  if (addBtn) addBtn.onclick = function(){ mapRow('', ''); };
 
   // The list picker offers the hub's OWN lists — a typed uuid is how people put contacts outside
   // the queue they meant.
@@ -163,12 +208,18 @@ function wireSync(card){
     var body = {
       enabled: en.value === 'true',
       list_id: ls.value || '',
-      tags: tg.value.split(',').map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; })
+      tags: tg.value.split(',').map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; }),
+      mapping: Array.prototype.map.call(box.querySelectorAll('.sync-map-row'), function(row){
+        return {
+          from: row.querySelector('.sync-from').value.trim(),
+          to: row.querySelector('.sync-to').value.trim()
+        };
+      }).filter(function(m){ return m.from && m.to; })
     };
     try {
       var d = await api('/integrations/coreswift/sync', 'PUT', body);
       var s = (d && d.sync) || body;
-      SYNC = {enabled: !!s.enabled, list_id: s.list_id || null, tags: s.tags || [], connected: SYNC.connected};
+      SYNC = {enabled: !!s.enabled, list_id: s.list_id || null, tags: s.tags || [], mapping: s.mapping || [], connected: SYNC.connected};
       if (SYNC.enabled && !SYNC.list_id) {
         msg('Lead sync is on, but no list is chosen — contacts will reach the CRM and land in no list.', 'ok');
       } else {
