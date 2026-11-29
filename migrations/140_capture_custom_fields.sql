@@ -1,0 +1,11 @@
+-- Capture doors carry arbitrary form answers (kanban t_19e2157f).
+--
+-- Every person-capture door in this app (POST /api/v1/leads, POST /api/v1/incoming, the MCP
+-- create_lead tool) may receive a `custom_fields` object: the free-form answers a workflow's form
+-- collected (e.g. {"company_size": "4242"}). The value is stored on the lead so the console can
+-- render it, and the CoreSwift push reads it as the `fields` source a Zapier-style mapping rule
+-- (`from: "field:<answer key>"`) folds into the hub contact.
+--
+-- JSONB NOT NULL DEFAULT '{}' — a lead with no answers is the common case, and an empty object is
+-- exactly the value the push reads when there is nothing to map.
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS custom_fields JSONB NOT NULL DEFAULT '{}'::jsonb;

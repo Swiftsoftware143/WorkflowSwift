@@ -28,6 +28,7 @@ pub struct Lead {
     pub surface_id: Option<Uuid>,
     pub workflow_id: Option<Uuid>,
     pub notes: Option<String>,
+    pub custom_fields: serde_json::Value,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -51,6 +52,7 @@ pub struct CreateInput {
     pub surface_id: Option<Uuid>,
     pub workflow_id: Option<Uuid>,
     pub notes: Option<String>,
+    pub custom_fields: Option<serde_json::Value>,
 }
 #[derive(Deserialize)]
 pub struct UpdateInput {
@@ -63,6 +65,7 @@ pub struct UpdateInput {
     pub surface_id: Option<Uuid>,
     pub workflow_id: Option<Uuid>,
     pub notes: Option<String>,
+    pub custom_fields: Option<serde_json::Value>,
 }
 
 // Gate rule 5d / class 14 (kanban t_15a04e9d): the statement must be a COMPLETE compile-time
@@ -71,13 +74,25 @@ pub struct UpdateInput {
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, created_at, updated_at FROM leads"
+        "SELECT id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields, created_at, updated_at FROM leads"
     };
 }
 
 const BY_ID: &str = concat!(cols!(), " WHERE id = $1");
 const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND aid = $2");
-const UPD: &str = "UPDATE leads SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), company=COALESCE($5,company), status=COALESCE($6,status), source=COALESCE($7,source), surface_id=COALESCE($8,surface_id), workflow_id=COALESCE($9,workflow_id), notes=COALESCE($10,notes), updated_at=NOW() WHERE id=$1 AND aid=$11";
+const UPD: &str = "UPDATE leads SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), company=COALESCE($5,company), status=COALESCE($6,status), source=COALESCE($7,source), surface_id=COALESCE($8,surface_id), workflow_id=COALESCE($9,workflow_id), notes=COALESCE($10,notes), custom_fields=COALESCE($11,custom_fields), updated_at=NOW() WHERE id=$1 AND aid=$12";
+
+/// `custom_fields` must be a JSON object of answers (or absent/null). An array, string or number is
+/// refused at the door: silently storing one would break the `field:<key>` mapping that reads object
+/// keys, and a caller that sent one meant to send an object.
+fn validate_custom_fields(v: &Option<serde_json::Value>) -> Result<(), AppError> {
+    match v {
+        None | Some(serde_json::Value::Null) | Some(serde_json::Value::Object(_)) => Ok(()),
+        Some(_) => Err(AppError::BadRequest(
+            "custom_fields must be a JSON object of answers".into(),
+        )),
+    }
+}
 
 pub async fn list(
     State(state): State<AppState>,
@@ -132,10 +147,16 @@ pub async fn create(
     if let Some(email) = b.email.as_deref() {
         email_addr::check_lead_address(email).map_err(AppError::Validation)?;
     }
+    validate_custom_fields(&b.custom_fields)?;
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO leads (id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+    let custom_fields = b
+        .custom_fields
+        .clone()
+        .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+    sqlx::query("INSERT INTO leads (id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
         .bind(id).bind(aid).bind(name).bind(&b.email).bind(&b.phone).bind(&b.company)
         .bind(&b.status).bind(&b.source).bind(b.surface_id).bind(b.workflow_id).bind(&b.notes)
+        .bind(&custom_fields)
         .execute(&state.db).await?;
     let row = sqlx::query_as::<_, Lead>(BY_ID)
         .bind(id)
@@ -152,7 +173,8 @@ pub async fn create(
         b.phone.clone(),
         b.company.clone(),
         b.source.clone(),
-    );
+    )
+    .with_custom_fields(b.custom_fields.clone());
     spawn_lead_push(
         state.clone(),
         aid,
@@ -199,6 +221,7 @@ pub async fn update(
     if let Some(email) = b.email.as_deref() {
         email_addr::check_lead_address(email).map_err(AppError::Validation)?;
     }
+    validate_custom_fields(&b.custom_fields)?;
     sqlx::query(UPD)
         .bind(id)
         .bind(b.name.as_ref().unwrap_or(&c.name))
@@ -210,6 +233,7 @@ pub async fn update(
         .bind(b.surface_id.or(c.surface_id))
         .bind(b.workflow_id.or(c.workflow_id))
         .bind(b.notes.as_ref().or(c.notes.as_ref()))
+        .bind(b.custom_fields.as_ref())
         .bind(aid)
         .execute(&state.db)
         .await?;

@@ -21,6 +21,13 @@ Scenarios (each prints PASS/FAIL):
   CAPTURE    — a panel capture (POST /api/v1/leads) with a workflow lands `field:workflow` as
                "Workflow Name" on the hub, and the rule aimed at `company` again leaves the
                capture's own company alone.
+  PUBLIC_INCOMING — POST /api/v1/incoming carrying `data: {company_size: 4242}` lands
+               `field:company_size` as the hub custom field "Employee Count" = 4242 (the webhook
+               door's free-form data is folded into the push's `fields`).
+  CAPTURE_LEADS   — POST /api/v1/leads carrying `custom_fields: {company_size: 4343}` persists the
+               answer on the lead row AND lands it as "Employee Count" = 4343 on the hub; a
+               non-object `custom_fields` ([1,2]) answers 400 with the sentence; an unknown key
+               ({totally_new_key: x}) is accepted (unknown keys are data, not an error).
 
 Usage: python3 scripts/verify-coreswift-mapping.py
 Run from the app repo root.
@@ -121,12 +128,14 @@ def free_port():
     return p
 
 
-def http(method, url, token=None, body=None, timeout=15):
+def http(method, url, token=None, body=None, timeout=15, internal_key=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
+    if internal_key is not None:
+        req.add_header("x-internal-key", internal_key)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read().decode() or "{}")
@@ -378,6 +387,85 @@ def main():
           ok, f"value={hub_field(cap_email, 'Workflow Name')!r}")
     check("CAPTURE: company kept the capture's own value",
           hub_contact(cap_email) == "Capture Co", f"company={hub_contact(cap_email)!r}")
+
+    # ── PUBLIC_INCOMING (the webhook door carries data/custom_fields) ────────
+    # The /api/v1/incoming door authenticates machines with x-internal-key; the probe spoke boots
+    # with the LIVE spoke's own key (spoke_env is dict(spoke_live) + overrides), so the header must
+    # be read from the copied container env and presented verbatim.
+    internal_key = spoke_live.get("INTERNAL_SYNC_KEY", "")
+    code, resp = http("PUT", f"{spoke_base}/api/v1/integrations/coreswift/sync", token, {
+        "enabled": True, "list_id": "", "tags": [],
+        "mapping": [{"from": "field:company_size", "to": "Employee Count"}],
+    })
+    check("PUBLIC_INCOMING: mapping armed", code == 200, f"code={code} resp={resp}")
+    # Bind a workflow to source 'probe' so the incoming door matches it (trigger_type='incoming').
+    in_wf_id = str(uuid.uuid4())
+    psql(spoke_db,
+         f"INSERT INTO workflows (id, aid, name, trigger_type, trigger_config) "
+         f"VALUES ('{in_wf_id}', '{aid}', 'Incoming Probe Workflow', 'incoming', "
+         f"'{{\"source\":\"probe\"}}'::jsonb) ON CONFLICT (id) DO NOTHING", spoke_pw)
+    in_email = "probe-t19e2157f-incoming@probe-t19e2157f-proof.com"
+    code, resp = http("POST", f"{spoke_base}/api/v1/incoming",
+                      body={"source": "probe", "campaign_slug": "default",
+                            "contact": {"first_name": "Probe", "last_name": "Incoming",
+                                        "email": in_email},
+                            "data": {"company_size": 4242}},
+                      internal_key=internal_key)
+    check("PUBLIC_INCOMING: incoming webhook accepted", code == 200,
+          f"code={code} resp={resp}")
+    ok = False
+    for _ in range(20):
+        if hub_field(in_email, "Employee Count") == "4242":
+            ok = True
+            break
+        time.sleep(1)
+    check("PUBLIC_INCOMING: field:company_size landed as hub 'Employee Count' = 4242",
+          ok, f"value={hub_field(in_email, 'Employee Count')!r}")
+
+    # ── CAPTURE_LEADS (the panel lead door carries custom_fields) ────────────
+    code, resp = http("PUT", f"{spoke_base}/api/v1/integrations/coreswift/sync", token, {
+        "enabled": True, "list_id": "", "tags": [],
+        "mapping": [{"from": "field:company_size", "to": "Employee Count"}],
+    })
+    check("CAPTURE_LEADS: mapping armed", code == 200, f"code={code}")
+    lead_email = "probe-t19e2157f-capture@probe-t19e2157f-proof.com"
+    code, resp = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Capture", "email": lead_email,
+        "company": "Capture Co", "source": "website",
+        "custom_fields": {"company_size": 4343},
+    })
+    check("CAPTURE_LEADS: panel lead create answers 201", code == 201,
+          f"code={code} resp={resp}")
+    stored = psql(spoke_db,
+                  f"SELECT coalesce(custom_fields->>'company_size','') FROM leads "
+                  f"WHERE lower(email)=lower('{lead_email}') LIMIT 1", spoke_pw)
+    check("CAPTURE_LEADS: lead row's custom_fields jsonb persists the answer",
+          stored == "4343", f"custom_fields.company_size={stored!r}")
+    ok = False
+    for _ in range(20):
+        if hub_field(lead_email, "Employee Count") == "4343":
+            ok = True
+            break
+        time.sleep(1)
+    check("CAPTURE_LEADS: field:company_size landed as hub 'Employee Count' = 4343",
+          ok, f"value={hub_field(lead_email, 'Employee Count')!r}")
+
+    # A non-object custom_fields is refused in words; an unknown key is just data, not an error.
+    code, resp = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Bad Fields",
+        "email": "probe-t19e2157f-bad@probe-t19e2157f-proof.com",
+        "custom_fields": [1, 2],
+    })
+    check("CAPTURE_LEADS: a non-object custom_fields answers 400 with the sentence",
+          code == 400 and "custom_fields must be a JSON object of answers" in json.dumps(resp),
+          f"code={code} resp={resp}")
+    code, resp = http("POST", f"{spoke_base}/api/v1/leads", token, {
+        "name": "Probe Unknown Key",
+        "email": "probe-t19e2157f-unknown@probe-t19e2157f-proof.com",
+        "custom_fields": {"totally_new_key": "x"},
+    })
+    check("CAPTURE_LEADS: an unknown key is accepted with 201",
+          code == 201, f"code={code} resp={resp}")
 
     # ── teardown ─────────────────────────────────────────────────────────────
     for proc in (spoke_proc, hub_proc):

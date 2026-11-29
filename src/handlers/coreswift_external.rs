@@ -39,6 +39,10 @@ pub struct CapturedLead {
     pub company: Option<String>,
     pub source: Option<String>,
     pub notes: Option<String>,
+    /// Arbitrary form answers the capture door collected, keyed by answer key. The CoreSwift push
+    /// folds these into the hub body's `fields` object, so a `field:<answer key>` mapping rule can
+    /// read them. Defaults to empty; a door that collects no answers leaves it empty.
+    pub custom_fields: serde_json::Map<String, Value>,
 }
 
 impl CapturedLead {
@@ -64,6 +68,7 @@ impl CapturedLead {
             company: company.filter(|s| !s.trim().is_empty()),
             source: source.filter(|s| !s.trim().is_empty()),
             notes: None,
+            custom_fields: serde_json::Map::new(),
         }
     }
 
@@ -95,7 +100,20 @@ impl CapturedLead {
             company: clean(company),
             source: clean(source),
             notes: None,
+            custom_fields: serde_json::Map::new(),
         }
+    }
+
+    /// Copy arbitrary form answers into the lead, keeping only the entries of a JSON object.
+    ///
+    /// A non-object value (array/string/number) is ignored here — the capture doors refuse those
+    /// before they reach this builder, so this never silently drops a value a door accepted. A
+    /// door that collected no answers passes `None` and the lead keeps its empty map.
+    pub fn with_custom_fields(mut self, v: Option<Value>) -> Self {
+        if let Some(Value::Object(map)) = v {
+            self.custom_fields.extend(map);
+        }
+        self
     }
 
     /// True when there is something worth delivering to the hub.
@@ -953,6 +971,12 @@ fn spawn_capture_push_inner(
             None => None,
         };
         let mut fields = serde_json::Map::new();
+        // Arbitrary form answers go in FIRST, so a configured `field:<answer key>` mapping rule
+        // finds them in `fields`. The synthetic keys below are inserted AFTER, so they stay
+        // authoritative over any answer that happens to share their name.
+        for (key, value) in &lead.custom_fields {
+            fields.insert(key.clone(), value.clone());
+        }
         if let Some(ws) = workflow_id {
             fields.insert("workflow_id".into(), json!(ws.to_string()));
         }

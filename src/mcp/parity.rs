@@ -235,7 +235,8 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
         ToolSpec::write(
             "workflowswift_create_lead",
             "Create ONE lead in this account's own workspace. `name` is required; `email`, `phone`, \
-             `company`, `status`, `source`, `surface_id`, `workflow_id` and `notes` are optional. \
+             `company`, `status`, `source`, `surface_id`, `workflow_id`, `notes` and `custom_fields` \
+             (a JSON object of form answers) are optional. \
              Returns { id, count }. The account is this credential's; another account is never \
              reachable.",
         )
@@ -251,6 +252,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 "surface_id": prop("string", "Optional surface uuid."),
                 "workflow_id": prop("string", "Optional workflow uuid this lead feeds."),
                 "notes": prop("string", "Optional free-text notes."),
+                "custom_fields": prop("object", "Optional object of arbitrary form answers (e.g. {\"company_size\": \"4242\"})."),
             }),
             &["name"],
         )),
@@ -267,11 +269,25 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let surface_id = opt_uuid(&args, "surface_id")?;
                 let workflow_id = opt_uuid(&args, "workflow_id")?;
                 let notes = opt_str(&args, "notes");
+                // Arbitrary form answers: an optional object. A non-object is refused in words —
+                // the caller typed an answer object and something else cannot be mapped.
+                let custom_fields = match opt_json(&args, "custom_fields") {
+                    None => None,
+                    Some(v @ Value::Object(_)) => Some(v),
+                    Some(_) => {
+                        return Err(ToolError::Invalid(
+                            "custom_fields must be a JSON object of answers".into(),
+                        ));
+                    }
+                };
+                let custom_fields_store = custom_fields
+                    .clone()
+                    .unwrap_or_else(|| json!({}));
                 let lead_id = Uuid::new_v4();
                 let id: Uuid = sqlx::query_scalar(
                     "insert into leads (id, aid, name, email, phone, company, status, source, \
-                        surface_id, workflow_id, notes) \
-                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+                        surface_id, workflow_id, notes, custom_fields) \
+                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
                      returning id",
                 )
                 .bind(lead_id)
@@ -285,13 +301,15 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 .bind(surface_id)
                 .bind(workflow_id)
                 .bind(&notes)
+                .bind(&custom_fields_store)
                 .fetch_one(&s.db)
                 .await
                 .map_err(|e| ToolError::Internal(format!("create_lead: {e}")))?;
 
                 // CoreSwift lead-sync switch (kanban t_4b20c221): the SAME gated, fire-and-forget
                 // push the REST door uses, so the MCP door cannot drift from it.
-                let mut captured = CapturedLead::from_name(&name, email, phone, company, source);
+                let mut captured = CapturedLead::from_name(&name, email, phone, company, source)
+                    .with_custom_fields(custom_fields);
                 captured.notes = notes;
                 spawn_lead_push(s, aid, id, captured, workflow_id, surface_id, Some(status));
 

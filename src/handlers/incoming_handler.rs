@@ -31,6 +31,9 @@ pub struct IncomingPayload {
     pub contact: IncomingContact,
     /// Arbitrary data / form answers / metadata from the source.
     pub data: Option<Value>,
+    /// Arbitrary form answers, keyed by answer key. When present it must be a JSON object; its
+    /// entries are merged OVER `data`'s (also object-only) for the CoreSwift `field:<key>` mapping.
+    pub custom_fields: Option<Value>,
     /// Entry ID from the source system (for traceability).
     pub source_entry_id: Option<String>,
 }
@@ -194,6 +197,32 @@ pub async fn receive_incoming(
     // and retried instead of dropped, and neither can fail the run. This door keeps no `leads` row,
     // so there is no row for the outcome to land on (`lead_id: None`).
     {
+        // Arbitrary form answers: `data` (when it is a JSON object) overlaid by `custom_fields`
+        // (when it is a JSON object), so a `field:<key>` mapping reads the merged answers. A
+        // non-object `custom_fields` is refused in words — the caller typed an answer object and
+        // something else cannot be mapped. A non-object `data` stays accepted and ignored, exactly
+        // as today (it has always been free-form).
+        let mut merged: Option<Value> = match payload.data.as_ref() {
+            Some(Value::Object(map)) => Some(Value::Object(map.clone())),
+            _ => None,
+        };
+        if let Some(cf) = payload.custom_fields.as_ref() {
+            match cf {
+                Value::Object(cfmap) => {
+                    let m = merged.get_or_insert_with(|| Value::Object(serde_json::Map::new()));
+                    if let Value::Object(map) = m {
+                        for (k, v) in cfmap {
+                            map.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+                _ => {
+                    return Err(AppError::BadRequest(
+                        "custom_fields must be a JSON object of answers".into(),
+                    ));
+                }
+            }
+        }
         let lead = CapturedLead::from_parts(
             payload.contact.first_name.clone(),
             payload.contact.last_name.clone(),
@@ -201,7 +230,8 @@ pub async fn receive_incoming(
             payload.contact.phone.clone(),
             payload.contact.business_name.clone(),
             Some(source.to_string()),
-        );
+        )
+        .with_custom_fields(merged);
         spawn_capture_push(state.clone(), aid, lead, Some(workflow.id), None, None);
     }
 
