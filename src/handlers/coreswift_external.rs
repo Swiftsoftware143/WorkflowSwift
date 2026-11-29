@@ -427,6 +427,44 @@ pub async fn write_sync_settings(state: &AppState, aid: Uuid, doc: &Value) -> Re
     Ok(())
 }
 
+/// CONNECTING IS THE SWITCH (David's rule, 2026-11-28): when a `coreswift` connection is saved,
+/// the account's lead sync defaults ON unless it has already expressed a preference. Called from
+/// the provider-key save path, because storing the key IS the enabling event — there is no separate
+/// "turn on sync" the customer must find.
+///
+/// The default fills an ABSENT preference only: no `coreswift_sync` document, or one without an
+/// explicit boolean `enabled`. A deliberate `{"enabled": false}` (or a bare boolean `false`) is
+/// NEVER reversed — otherwise the next key re-save would silently resume shipping a workspace's
+/// leads. Any `list_id`/`tags` already stored are preserved.
+pub async fn ensure_coreswift_sync_default(state: &AppState, aid: Uuid) -> Result<(), AppError> {
+    let current: Option<Value> =
+        sqlx::query_scalar("SELECT settings -> $2 FROM accounts WHERE id = $1")
+            .bind(aid)
+            .bind(SYNC_SETTINGS_KEY)
+            .fetch_optional(&state.db)
+            .await?;
+
+    // An explicit boolean `enabled` — the object form `{"enabled": false}` or a hand-written bare
+    // boolean — is the account's stated preference; the default must never reverse it.
+    if let Some(v) = &current {
+        let explicit = v
+            .get("enabled")
+            .and_then(|e| e.as_bool())
+            .or_else(|| v.as_bool());
+        if explicit.is_some() {
+            return Ok(());
+        }
+    }
+
+    // No explicit choice: default ON, preserving whatever else is already there.
+    let mut doc = match current {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    doc.insert("enabled".to_string(), json!(true));
+    write_sync_settings(state, aid, &Value::Object(doc)).await
+}
+
 /// True when `email` sits on a reserved/harness domain that must never enter the hub. The fleet's
 /// own harness classifier (`probe_addr::harness_domain`) covers the RFC 2606/6761 names plus the
 /// swiftsoftware dev domains; `localhost` and `local.coreswift` are the two the mail layer

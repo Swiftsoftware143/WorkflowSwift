@@ -244,6 +244,14 @@ pub async fn upsert_provider_key(
     // Invalidate cache
     state.provider_key_cache.invalidate(&claims.aid, &provider);
 
+    // CONNECTING IS THE SWITCH (David's rule): storing a CoreSwift key defaults the account's lead
+    // sync ON unless it has already expressed a preference — a deliberate `{"enabled": false}` is
+    // never reversed. This app's upsert is ONE arm (INSERT ... ON CONFLICT DO UPDATE), so a single
+    // call covers both the first connect and every re-save (including a masked-key re-save).
+    if provider == "coreswift" {
+        crate::handlers::coreswift_external::ensure_coreswift_sync_default(&state, aid).await?;
+    }
+
     let message = format!("Provider key for '{provider}' has been stored");
 
     Ok(Json(json!({
