@@ -682,6 +682,10 @@ pub fn create_router(state: AppState) -> Router {
             post(handlers::coreswift_integration_handler::coreswift_push),
         )
         .route(
+            "/coreswift/sync",
+            put(handlers::coreswift_integration_handler::coreswift_sync_put),
+        )
+        .route(
             "/resolve",
             get(handlers::user_integration_handler::resolve_step_provider),
         );

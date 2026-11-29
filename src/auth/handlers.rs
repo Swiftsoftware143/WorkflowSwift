@@ -297,7 +297,8 @@ pub async fn register(
     // (captured leads flow down into the hub) and rejects the old pattern of pushing a
     // tenant's signup into a hardcoded SwiftSoftware tenant with a global env key. Leads
     // captured by this account's workflows are delivered by
-    // `handlers::coreswift_external::push_lead_to_coreswift` using the account's own BYOK key.
+    // `handlers::coreswift_external::spawn_lead_push` (gated by the account's `coreswift_sync`
+    // switch, queued on failure) using the account's own BYOK key.
 
     Ok((
         StatusCode::CREATED,

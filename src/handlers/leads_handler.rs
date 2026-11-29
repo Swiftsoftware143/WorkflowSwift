@@ -1,7 +1,7 @@
 //! Leads handler — workflow inputs. Tenant-scoped real CRUD (lead captured -> workflow runs on it).
 use crate::auth::models::Claims;
 use crate::error::{ApiResult, AppError};
-use crate::handlers::coreswift_external::{push_lead_to_coreswift, CapturedLead};
+use crate::handlers::coreswift_external::{spawn_lead_push, CapturedLead};
 use crate::security::email_addr;
 use crate::state::AppState;
 use axum::{
@@ -142,9 +142,10 @@ pub async fn create(
         .fetch_one(&state.db)
         .await?;
 
-    // INBOUND CORE SWIFT PUSH (fleet standard R2): a captured lead belongs in the hub.
-    // Uses the account's own BYOK key; not connected => nothing happens, capture still
-    // succeeds and the lead stays local.
+    // INBOUND CORE SWIFT PUSH (fleet standard R2, kanban t_4b20c221): a captured lead belongs in
+    // the hub. Gated by the account's `coreswift_sync` switch (OFF/absent = stays local), uses the
+    // account's own BYOK key, and is fire-and-forget so a missing/slow/broken hub never fails the
+    // capture. The outcome is recorded on the lead; a failure is queued for the retry worker.
     let lead_for_push = CapturedLead::from_name(
         &b.name,
         b.email.clone(),
@@ -152,16 +153,15 @@ pub async fn create(
         b.company.clone(),
         b.source.clone(),
     );
-    push_lead_to_coreswift(
-        &state,
+    spawn_lead_push(
+        state.clone(),
         aid,
-        &lead_for_push,
-        None,
-        &[],
-        json!({}),
-        "lead capture (POST /api/v1/leads)",
-    )
-    .await;
+        id,
+        lead_for_push,
+        b.workflow_id,
+        b.surface_id,
+        b.status.clone(),
+    );
 
     Ok((StatusCode::CREATED, Json(json!({"lead": row}))))
 }

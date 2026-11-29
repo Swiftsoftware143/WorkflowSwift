@@ -268,6 +268,10 @@ async fn main() {
     // to the same engine (src/execution.rs) — it is not a second executor.
     execution_worker::spawn(state.clone());
 
+    // CoreSwift lead-sync retry worker (kanban t_4b20c221): re-posts captures the hub refused or
+    // missed, on a 60 s ticker. Never fatal — a janitor must not take the app down.
+    crate::handlers::coreswift_external::spawn_push_retry_worker(state.clone());
+
     // Retire harness-tagged workspaces older than the fleet's 14-day residue window (kanban cron
     // 2026-11-09). The signup door already stamps `accounts.probe_harness` from the harness header
     // and the operator lists already hide those rows as "not a customer" — but nothing ever DELETED

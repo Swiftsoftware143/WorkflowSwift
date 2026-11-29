@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::handlers;
+use crate::handlers::coreswift_external::{spawn_lead_push, CapturedLead};
 use crate::mcp::tools::{
     id_plus_schema, id_schema, list_schema, opt_i64, opt_json, opt_str, opt_uuid, prop, req_str,
     scope_id, scope_ids, write_schema,
@@ -254,30 +255,46 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
             &["name"],
         )),
         move |ctx, args| {
-            let pool = s.db.clone();
+            let s = s.clone();
             Box::pin(async move {
                 let name = req_str(&args, "name")?;
                 let aid = scope_id(&ctx)?;
+                let email = opt_str(&args, "email");
+                let phone = opt_str(&args, "phone");
+                let company = opt_str(&args, "company");
+                let status = opt_str(&args, "status").unwrap_or_else(|| "new".into());
+                let source = opt_str(&args, "source");
+                let surface_id = opt_uuid(&args, "surface_id")?;
+                let workflow_id = opt_uuid(&args, "workflow_id")?;
+                let notes = opt_str(&args, "notes");
+                let lead_id = Uuid::new_v4();
                 let id: Uuid = sqlx::query_scalar(
                     "insert into leads (id, aid, name, email, phone, company, status, source, \
                         surface_id, workflow_id, notes) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
                      returning id",
                 )
-                .bind(Uuid::new_v4())
+                .bind(lead_id)
                 .bind(aid)
-                .bind(name)
-                .bind(opt_str(&args, "email"))
-                .bind(opt_str(&args, "phone"))
-                .bind(opt_str(&args, "company"))
-                .bind(opt_str(&args, "status").unwrap_or_else(|| "new".into()))
-                .bind(opt_str(&args, "source"))
-                .bind(opt_uuid(&args, "surface_id")?)
-                .bind(opt_uuid(&args, "workflow_id")?)
-                .bind(opt_str(&args, "notes"))
-                .fetch_one(&pool)
+                .bind(&name)
+                .bind(&email)
+                .bind(&phone)
+                .bind(&company)
+                .bind(&status)
+                .bind(&source)
+                .bind(surface_id)
+                .bind(workflow_id)
+                .bind(&notes)
+                .fetch_one(&s.db)
                 .await
                 .map_err(|e| ToolError::Internal(format!("create_lead: {e}")))?;
+
+                // CoreSwift lead-sync switch (kanban t_4b20c221): the SAME gated, fire-and-forget
+                // push the REST door uses, so the MCP door cannot drift from it.
+                let mut captured = CapturedLead::from_name(&name, email, phone, company, source);
+                captured.notes = notes;
+                spawn_lead_push(s, aid, id, captured, workflow_id, surface_id, Some(status));
+
                 Ok(json!({ "id": id.to_string(), "count": 1 }))
             })
         },

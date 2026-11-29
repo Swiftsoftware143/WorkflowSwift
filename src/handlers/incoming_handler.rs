@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::error::{ApiResult, AppError};
-use crate::handlers::coreswift_external::{push_lead_to_coreswift, CapturedLead};
+use crate::handlers::coreswift_external::{spawn_capture_push, CapturedLead};
 use crate::state::AppState;
 
 /// Payload that any Swift tool sends to WorkflowSwift.
@@ -187,10 +187,12 @@ pub async fn receive_incoming(
     .await
     .map_err(|e| AppError::Internal(format!("Failed to create workflow instance: {}", e)))?;
 
-    // ── INBOUND CORE SWIFT PUSH (fleet standard R2) ──
-    // A real capture just happened: the lead is recorded locally as a workflow instance.
-    // Deliver it to the hub too, with the account's own BYOK key. Not connected (or hub
-    // down) => this quietly does nothing and the run continues exactly as before.
+    // ── INBOUND CORE SWIFT PUSH (fleet standard R2, kanban t_231534ac) ──
+    // A real capture just happened: the person is recorded locally as a workflow instance. Deliver
+    // it through the SAME gated, queued push every other capture door uses — the account's
+    // `coreswift_sync` switch decides (OFF/absent = the capture stays local), a hub 5xx is queued
+    // and retried instead of dropped, and neither can fail the run. This door keeps no `leads` row,
+    // so there is no row for the outcome to land on (`lead_id: None`).
     {
         let lead = CapturedLead::from_parts(
             payload.contact.first_name.clone(),
@@ -200,21 +202,7 @@ pub async fn receive_incoming(
             payload.contact.business_name.clone(),
             Some(source.to_string()),
         );
-        let fields = payload.data.clone().unwrap_or_else(|| json!({}));
-        let workflow_name = workflow.name.clone();
-        let pushed = push_lead_to_coreswift(
-            &state,
-            aid,
-            &lead,
-            None,
-            &[],
-            fields,
-            &format!("incoming run on workflow '{workflow_name}'"),
-        )
-        .await;
-        tracing::info!(
-            "Incoming capture for aid {aid} (source={source}) — CoreSwift push delivered={pushed}"
-        );
+        spawn_capture_push(state.clone(), aid, lead, Some(workflow.id), None, None);
     }
 
     // Execute every step IN THIS PROCESS via the shared engine (src/execution.rs).

@@ -24,9 +24,15 @@ pub(crate) async fn get_provider_base_url(
     aid: Uuid,
     provider: &str,
 ) -> Option<String> {
-    // First check provider_keys for a stored base_url
+    // First check provider_keys for a stored base_url. The scope is `COALESCE(aid, tenant_id)`
+    // rather than `aid` alone: legacy rows (written before the tenant->account rename settled)
+    // carry the account id in `tenant_id` with `aid` NULL, and every live coreswift key is in
+    // that shape (measured 2026-11-28) — reading `aid` only made those keys invisible to the
+    // resolver. `ORDER BY ... LIMIT 1` keeps a legacy row and a re-saved row from double-matching.
     if let Ok(row) = sqlx::query_scalar::<_, Option<String>>(
-        "SELECT base_url FROM provider_keys WHERE aid = $1 AND provider = $2 AND is_active = true",
+        "SELECT base_url FROM provider_keys \
+         WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true \
+         ORDER BY updated_at DESC NULLS LAST LIMIT 1",
     )
     .bind(aid)
     .bind(provider)
@@ -80,7 +86,9 @@ pub(crate) async fn get_provider_api_key(
     provider: &str,
 ) -> Option<String> {
     let stored: Option<String> = sqlx::query_scalar(
-        "SELECT api_key FROM provider_keys WHERE aid = $1 AND provider = $2 AND is_active = true",
+        "SELECT api_key FROM provider_keys \
+         WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true \
+         ORDER BY updated_at DESC NULLS LAST LIMIT 1",
     )
     .bind(aid)
     .bind(provider)

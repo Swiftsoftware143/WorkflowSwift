@@ -104,8 +104,8 @@ async fn lookup_account_provider_key(
     let row = sqlx::query_as::<_, (String, Option<String>, Option<String>)>(
         r#"SELECT provider, base_url, api_key
            FROM provider_keys
-           WHERE aid = $1 AND provider = $2 AND is_active = true
-           LIMIT 1"#,
+           WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true
+           ORDER BY updated_at DESC NULLS LAST LIMIT 1"#,
     )
     .bind(aid)
     .bind(provider)

@@ -674,6 +674,19 @@
         <code>POST /integrations/coreswift/push</code> pushes captured leads manually. The key itself is stored per
         account through the provider-key surface (<code>GET/POST /api/v1/provider-keys</code>) — the credential store
         every delivery path in this app reads.</li>
+      <li><strong>CoreSwift lead sync — on/off, into a list, with tags</strong>: the <em>Integrations</em> screen
+        carries an <strong>Automatic lead sync</strong> box on the CoreSwift card. <strong>Off is the
+        default</strong>: every capture stays inside WorkflowSwift. Switch it on, pick one of <em>your</em>
+        CoreSwift lists and (optionally) extra tags, then press <em>Save lead sync</em> — from then on every
+        person your workflows capture is also delivered to your own CoreSwift account, on that list, tagged
+        with the workflow they came through (the tag is whatever your workflow is called; nothing is renamed
+        on the way). The screen is the same document an operator can script with
+        <code>PUT /api/v1/integrations/coreswift/sync</code> (<code>{"enabled":true,"list_id":"&lt;list
+        id&gt;","tags":[]}</code>) and read back in <code>GET /integrations/coreswift/status</code> under
+        <code>sync</code>. A capture is never lost: the lead row records
+        <code>coreswift_sync_status</code> / <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>,
+        and a CoreSwift failure is queued and retried automatically (a retry updates the same person — CoreSwift
+        matches on email, so nothing is duplicated). An account with no CoreSwift key cannot switch it on.</li>
       <li><strong>Integration targets</strong> (<code>/integration-targets</code>) are the configured destinations a run can push
         to. A target routes by EITHER a literal <code>webhook_url</code> OR a <code>provider_preset</code> chosen from the
         provider catalogue (<code>GET /provider-presets</code>); the admin console's <strong>Integrations →

@@ -55,7 +55,7 @@ pub async fn list_provider_keys(
     let rows = sqlx::query(
         r#"SELECT id, provider, api_key, base_url, metadata, is_active, created_at, updated_at
            FROM provider_keys
-           WHERE aid = $1
+           WHERE COALESCE(aid, tenant_id) = $1
            ORDER BY provider ASC"#,
     )
     .bind(aid)
@@ -186,7 +186,9 @@ pub async fn upsert_provider_key(
     // looked unchanged. A preview keeps the stored ciphertext untouched; a preview with nothing
     // stored is refused, because storing it would create a key that can never authenticate.
     let stored_key: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE(api_key,'') FROM provider_keys WHERE aid = $1 AND provider = $2",
+        "SELECT COALESCE(api_key,'') FROM provider_keys \
+         WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 \
+         ORDER BY updated_at DESC NULLS LAST LIMIT 1",
     )
     .bind(aid)
     .bind(&provider)
@@ -261,11 +263,13 @@ pub async fn delete_provider_key(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM provider_keys WHERE aid = $1 AND provider = $2")
-        .bind(aid)
-        .bind(&provider)
-        .execute(&state.db)
-        .await?;
+    let result = sqlx::query(
+        "DELETE FROM provider_keys WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2",
+    )
+    .bind(aid)
+    .bind(&provider)
+    .execute(&state.db)
+    .await?;
 
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound(format!(
@@ -352,7 +356,7 @@ pub async fn get_provider_key(
     let row = sqlx::query(
         r#"SELECT api_key, base_url, metadata
            FROM provider_keys
-           WHERE aid = $1 AND provider = $2 AND is_active = true"#,
+           WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true"#,
     )
     .bind(aid)
     .bind(provider)
