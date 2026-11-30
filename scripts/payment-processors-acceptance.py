@@ -176,9 +176,13 @@ def main() -> int:
             f"'{HARNESS}', true);"
             f"INSERT INTO users (id, aid, email, password_hash, name, role, is_active) "
             f"VALUES ('{uid}', '{aid}', 'probe-pay-{tag}-{stamp}@example.invalid', 'x', "
-            f"'Payment Probe {tag}', 'admin', true);"
+            # `company_admin`, not `admin`: this app carries a UNIQUE index on users(role) where
+            # role = 'admin' (idx_unique_admin), so a probe user with that role collides with the
+            # installation's own administrator. `company_admin` satisfies the account-admin predicate
+            # the payment surface gates on and is not unique.
+            f"'Payment Probe {tag}', 'company_admin', true);"
         )
-        return {"aid": aid, "user": uid, "token": jwt(uid, aid, "admin")}
+        return {"aid": aid, "user": uid, "token": jwt(uid, aid, "company_admin")}
 
     def events(aid: str, provider: str) -> int:
         return int(one(f"SELECT count(*) FROM payment_processor_webhook_events "
@@ -272,6 +276,14 @@ def main() -> int:
           and "0" * 85 not in json.dumps(slots.get("stripe", {}))
           and slots.get("stripe", {}).get("webhook_url", "").endswith("/api/v1/webhooks/payment/stripe"),
           slots.get("stripe", {}).get("webhook_url", ""))
+
+    # CoreSwift's 42nd assertion is "GET /provider-keys/:provider masks too"; this app has no
+    # single-key GET (the route set is list / POST / DELETE), so the equivalent is a whole-response
+    # scan: NOTHING the processor surface returns may carry a sealed envelope or a raw credential.
+    raw_procs = json.dumps(procs)
+    check("GET /payment-processors never returns a sealed value or a raw key",
+          "enc:v1:" not in raw_procs and "0" * 85 not in raw_procs and stripe_secret not in raw_procs,
+          raw_procs[:120])
 
     # ── 2. test connection: the provider's own refusal, never a charge ────────────────────────────
     st, res = http("POST", f"{base}/api/v1/payment-processors/stripe/test", {}, token)
