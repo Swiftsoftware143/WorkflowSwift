@@ -1077,7 +1077,8 @@ pub async fn create_checkout_session(
     //   (2) the legacy platform-level `payment_providers` active row (zero rows today),
     //   (3) the tier's hosted payment link (`plan_tiers.checkout_url` — the ONLY working sale path
     //       on this install today and it must keep working),
-    //   (4) refusal in words, with NOTHING written (no checkout_session, no ticket/plan_request).
+    //   (4) refusal in words, with NO purchase row written (no checkout_session). The operator's
+    //       plan request is still filed on that arm, as it was before this port.
     let byok = if let Some((slot_provider, _)) =
         crate::payment_processors::active_for(&state.db, account_id).await
     {
@@ -1127,12 +1128,49 @@ pub async fn create_checkout_session(
                         }
                     }
                 }
-                // (4) Nobody can take money: refuse in words, and write nothing. The operator's
-                // console is where a processor is chosen.
-                return Err(AppError::ServiceUnavailable(format!(
-                    "{}: no payment processor has been chosen for this workspace. Nothing was charged.",
-                    crate::payment_processors::NOT_SET_UP
-                )));
+                // (4) Nobody can take money from this workspace: refuse IN WORDS and write NO
+                // purchase row. The operator's ask is still filed — a refusal that records nothing
+                // leaves a buyer who wanted to pay invisible, which is exactly what the 2026-10-23
+                // measurement fixed (the console's follow-up press was the only record, and a
+                // non-console client left none). `request_recorded` carries the truth to the
+                // console so it never files a twin.
+                let (recorded, receipt_emailed) = if plan_slug.is_empty() {
+                    (false, false)
+                } else {
+                    record_refused_upgrade(
+                        &state,
+                        account_id,
+                        user_id,
+                        &plan_slug,
+                        quoted(amount, &billing_cycle),
+                        "no payment processor has been chosen for this workspace",
+                        None,
+                    )
+                    .await
+                };
+                tracing::error!(
+                    "checkout/create REFUSED: payment_processor_not_configured for account {account_id} asking for {plan_slug} (recorded={recorded})"
+                );
+                let message = format!(
+                    "{}: no payment processor has been chosen for this workspace. No charge was \
+                     made — nothing was sent to a payment provider, so you cannot be billed.{}",
+                    crate::payment_processors::NOT_SET_UP,
+                    if recorded {
+                        " Your request has been recorded for the platform team."
+                    } else {
+                        ""
+                    }
+                );
+                return Ok((
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "error": "payment_processor_not_configured",
+                        "message": message,
+                        "configured": false,
+                        "request_recorded": recorded,
+                        "receipt_emailed": receipt_emailed
+                    })),
+                ));
             }
         }
     };
