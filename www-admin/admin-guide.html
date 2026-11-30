@@ -1198,6 +1198,30 @@ when it is set.</p>
       detached from it, so the row stays in your book with its plan, amount, dates and status, and the Workspace
       cell reads <strong>Workspace erased / invoice retained</strong> instead of a name. Marking such a row paid,
       or voiding it, works exactly as it does for any other invoice.</p>
+      <h2 id="payment-processors-per-workspace">Payment processors per workspace</h2>
+      <p>Card payments on this installation run through three processor slots — <strong>Stripe</strong>,
+      <strong>NMI</strong> (Network Merchants) and <strong>Electronic Payments (EPI)</strong> — and every
+      workspace holds its <strong>own</strong> three slots. There is no platform-wide card credential: the
+      keys are entered by each workspace on its <strong>Payments</strong> screen, sealed at rest, and read
+      back only as a mask.</p>
+      <ul>
+      <li><strong>One workspace, one drawer.</strong> Each workspace stores its own three slots
+        (<code>stripe</code>, <code>nmi</code>, <code>epi</code> in <code>provider_keys</code>) plus its own
+        choice of active processor. Connecting one workspace never touches another's keys.</li>
+      <li><strong>Exactly one active.</strong> <code>GET /api/v1/payment-processors</code> returns the three
+        slots with which one is <code>active</code>; <code>PUT /api/v1/payment-processors</code> with
+        <code>{"provider":"stripe"|"nmi"|"epi"}</code> switches it, and it refuses (in words) a slot that is
+        not connected or a name it does not know. With no choice made, <code>active</code> is
+        <code>null</code> and checkout answers a buyer with “Payments are not set up for this workspace
+        yet”.</li>
+      <li><strong>Switching is a setting, not a deploy.</strong> Choosing an active processor writes one row
+        in <code>payment_processor_settings</code> — no code ships and no service restarts, and the switch is
+        logged. <code>POST /api/v1/payment-processors/{provider}/test</code> runs a no-charge connection test
+        whose reply is the provider's own sentence; it can never move money.</li>
+      <li><strong>The webhook.</strong> Each slot publishes a webhook address
+        (<code>/api/v1/webhooks/payment/{provider}</code>) to paste into the provider; a signed event is
+        recorded, never acted on as money.</li>
+      </ul>
       <h2 id="mcp-connect-your-ai-tools">MCP &mdash; connect your AI tools</h2>
       <p>Every account can hand its own data to an AI client (Claude Code, Cursor, Hermes or your own agent) over the
       Model Context Protocol. The <strong>MCP</strong> entry sits directly above <strong>Profile</strong> in the console

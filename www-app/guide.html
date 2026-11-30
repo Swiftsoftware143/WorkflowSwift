@@ -172,6 +172,7 @@
       <a href="#surfaces" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Surfaces</a>
       <a href="#dashboard-data-cards-brand-monitor-competitor-watch" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Dashboard: Data Cards, Brand Monitor, Competitor Watch</a>
       <a href="#keys-two-different-things" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Keys: two different things</a>
+      <a href="#payments-choose-your-processor" class="nav-item" onclick="closeMobile()"><span class="nav-icon">💳</span> Payments — choose your processor</a>
       <a href="#mcp" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🤖</span> MCP</a>
       <a href="#plans-and-limits" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Plans and limits</a>
       <a href="#your-account" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Your account and sign-in</a>
@@ -452,6 +453,30 @@
         <code>402</code> without them).</li>
       <li><strong>This is the credential the Chrome extension uses</strong> (see <em>Chrome extension - Swift Market
         Intel</em> below): extension Options -&gt; <em>API token</em>.</li>
+      </ul>
+      <h2 id="payments-choose-your-processor">💳 Payments — choose your processor</h2>
+      <p>WorkflowSwift can take card payments at checkout through one of three processors, and
+      <strong>you</strong> choose which one. The <strong>Payments</strong> screen in the console shows all
+      three as cards: <strong>Stripe</strong>, <strong>NMI</strong> (Network Merchants) and
+      <strong>Electronic Payments (EPI)</strong>. Each card shows whether that processor is connected,
+      lets you paste its keys, and names the webhook address to give that provider.</p>
+      <ul>
+      <li><strong>Your own keys, nothing charged by saving.</strong> Every key is one you copy out of your
+        own processor account and paste into the card. Saving a key stores it (encrypted) and connects the
+        slot — it does not charge anything and it does not move money.</li>
+      <li><strong>Test connection never moves money.</strong> The <strong>Test connection</strong> button
+        checks the key against the provider without charging anything, and it shows the provider's own
+        reply word for word. A test cannot create a payment, so no money can move as a result of one.</li>
+      <li><strong>Use for checkout.</strong> Once a processor's keys are saved, its card's
+        <strong>Use for checkout</strong> button becomes available. Pressing it makes that processor the one
+        checkout uses, and the card then shows an <strong>Active for checkout</strong> badge. Exactly one
+        processor can be active; the button stays disabled on a card that has no keys yet.</li>
+      <li><strong>The webhook address.</strong> Each card shows the webhook URL to paste into that
+        provider, so the provider can tell WorkflowSwift about payments. Copy it into the provider's own
+        webhook settings.</li>
+      <li><strong>Until you choose one, checkout refuses.</strong> With no processor chosen, a buyer at
+        checkout sees exactly: “Payments are not set up for this workspace yet”. That is the message, not
+        an error — it clears the moment you connect a processor and choose it for checkout.</li>
       </ul>
       <h2 id="mcp">🤖 MCP &mdash; connect your AI tools</h2>
       <p><strong>MCP</strong> is the open standard an AI client &mdash; Claude Code, Cursor, Hermes, or your own
