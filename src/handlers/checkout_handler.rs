@@ -891,7 +891,9 @@ pub async fn create_checkout_session(
     // with no active row still answers the honest 400 below ("No active stripe provider configured")
     // rather than pretending to charge. A `purchasable_id` that names NO tier is still refused: it is
     // a bad purchase, not a provider question.
-    let provider_type = if let Some(pt) = req.get("provider_type").and_then(|v| v.as_str()) {
+    // `mut`: a BYOK slot resolved in the provider-resolution block below re-points this (kanban
+    // t_4bdff519) — the workspace's OWN active processor slot overrides the request/tier/default.
+    let mut provider_type = if let Some(pt) = req.get("provider_type").and_then(|v| v.as_str()) {
         pt.to_string()
     } else if purchasable_type == "plan" {
         let pid = req
@@ -1069,130 +1071,69 @@ pub async fn create_checkout_session(
         obj.insert("billing_cycle".into(), json!(billing_cycle));
     }
 
-    // ── AN UNCONFIGURED INSTALL IS NOT THE BUYER'S ERROR, AND THE ASK MUST NOT BE LOST ────────
-    // MEASURED LIVE 2026-10-23 (cron `default`): this app's arm answered `400 {"error":"No active
-    // stripe provider configured"}` — an operator instruction addressed to a customer, in a status
-    // that blames the caller for the SERVER's missing merchant account. The console re-worded it
-    // and filed a plan request, but only if that console JS ran: any other client, or a buyer who
-    // closed the tab, left nothing behind. The refusal is now recorded HERE, in `tickets` with
-    // `source = 'plan_request'` — the same row the console files and the operator's queue reads,
-    // keyed on (aid, source, plan_slug, open) exactly as `tickets_handler::create` dedupes, so the
-    // console's later press returns it as `already_open` instead of minting a twin. No receipt mail
-    // is queued on this path: nothing was charged, and a refusal must not add mail volume.
-    let provider = match get_active_provider(&state.db, &provider_type).await? {
-        Some(p) if !p["api_key"].as_str().unwrap_or("").trim().is_empty() => p,
-        other => {
-            // The TOKEN goes in the log (the machine's name for the arm); the SENTENCE goes into
-            // the operator's ticket (2026-11-19). One string used to do both jobs, so the
-            // provider-refusal arm below — where a provider EXISTS and refuses — had to borrow
-            // "no payment provider is configured" or tell the operator nothing at all.
-            let (reason, filed_because) = if other.is_some() {
-                (
-                    "payment_provider_key_missing",
-                    "the saved payment provider key is missing or unreadable",
-                )
-            } else {
-                (
-                    "payment_provider_not_configured",
-                    "no payment provider is configured",
-                )
-            };
-            // ── A TIER CAN BE SOLD WITHOUT AN API KEY (2026-10-24) ──────────────────────────
-            // `plan_tiers.checkout_url` is the hosted payment page the OPERATOR pastes into the
-            // tier (a Stripe Payment Link, a PayPal button, anything that takes the money). The
-            // column has existed since migration 010, `admin_list_plans` has always echoed it, and
-            // NOTHING wrote or read it at the till — so on this install, whose `payment_providers`
-            // holds ZERO rows, every press on Upgrade could only ever be refused even when the
-            // operator already had a working way to be paid. A tier that carries a link is
-            // SELLABLE: hand the buyer to it, and STILL file the ask, because a hosted page tells
-            // this installation nothing — the workspace is seated when the operator resolves the
-            // ticket, never by a redirect.
-            //
-            // The provider arm keeps precedence (a configured provider is a real checkout with a
-            // session id a webhook can confirm), so this only runs where the ladder used to
-            // dead-end: no active row at all, or a row whose key is missing/unreadable. Both are
-            // this one arm. Same shape as ADASwift `create_upgrade_checkout` (commit 95c83c5) and
-            // IncentiveSwift (commit 1b2cc34d).
-            if purchasable_type == "plan" {
-                if let Some(pid) = purchasable_id {
-                    if let Some(url) = hosted_payment_link(&state.db, pid).await {
-                        return Ok(hand_off_to_payment_link(
-                            &state,
-                            PaymentLinkHandOff {
-                                account_id,
-                                user_id,
-                                plan_id: pid,
-                                plan_slug: &plan_slug,
-                                amount,
-                                currency,
-                                url,
-                                billing_cycle: &billing_cycle,
-                            },
-                        )
-                        .await);
+    // ── RESOLUTION ORDER (kanban t_4bdff519) ──────────────────────────────────────────────
+    //   (1) the workspace's OWN active processor slot (BYOK per workspace — its own key, its own
+    //       processor name),
+    //   (2) the legacy platform-level `payment_providers` active row (zero rows today),
+    //   (3) the tier's hosted payment link (`plan_tiers.checkout_url` — the ONLY working sale path
+    //       on this install today and it must keep working),
+    //   (4) refusal in words, with NOTHING written (no checkout_session, no ticket/plan_request).
+    let byok = if let Some((slot_provider, _)) =
+        crate::payment_processors::active_for(&state.db, account_id).await
+    {
+        crate::payment_processors::load(&state.db, account_id, &slot_provider)
+            .await?
+            .filter(crate::payment_processors::Slot::configured)
+    } else {
+        None
+    };
+
+    let provider = if let Some(slot) = byok {
+        // BYOK: charge through the workspace's own credential, under the processor's own name.
+        provider_type = slot.provider;
+        json!({
+            "id": String::new(),
+            "provider_type": provider_type.clone(),
+            "api_key": slot.api_key,
+            "publishable_key": String::new(),
+            "webhook_secret": String::new(),
+            "is_test_mode": false,
+            "byok": true,
+        })
+    } else {
+        match get_active_provider(&state.db, &provider_type).await? {
+            Some(p) if !p["api_key"].as_str().unwrap_or("").trim().is_empty() => p,
+            _other => {
+                // (3) A tier can be sold without an API key: hand the buyer to the tier's own hosted
+                // payment page (the operator pasted it into `plan_tiers.checkout_url`). The ask is
+                // still filed, because a hosted page tells this installation nothing.
+                if purchasable_type == "plan" {
+                    if let Some(pid) = purchasable_id {
+                        if let Some(url) = hosted_payment_link(&state.db, pid).await {
+                            return Ok(hand_off_to_payment_link(
+                                &state,
+                                PaymentLinkHandOff {
+                                    account_id,
+                                    user_id,
+                                    plan_id: pid,
+                                    plan_slug: &plan_slug,
+                                    amount,
+                                    currency,
+                                    url,
+                                    billing_cycle: &billing_cycle,
+                                },
+                            )
+                            .await);
+                        }
                     }
                 }
+                // (4) Nobody can take money: refuse in words, and write nothing. The operator's
+                // console is where a processor is chosen.
+                return Err(AppError::ServiceUnavailable(format!(
+                    "{}: no payment processor has been chosen for this workspace. Nothing was charged.",
+                    crate::payment_processors::NOT_SET_UP
+                )));
             }
-            // THE FLAG AND THE SENTENCE COME FROM THE WRITE, NOT FROM THE REQUEST (2026-10-28).
-            // This arm answered `request_recorded: !plan_slug.is_empty()` — true for every press
-            // that named a plan, whether or not a ticket was written. A failed INSERT (FK, deadlock,
-            // constraint) therefore told the console "already recorded", which SUPPRESSES its own
-            // request button, so the buyer's ask was lost in silence and the sentence beside it
-            // promised a row that did not exist. `record_refused_upgrade` now answers whether an
-            // OPEN plan_request exists after the call, and both the flag and the wording follow it.
-            // The wording pair is the fleet's already-shipped one (missedcallrespondr and ADASwift).
-            let (recorded, receipt_emailed) = if plan_slug.is_empty() {
-                (false, false)
-            } else {
-                record_refused_upgrade(
-                    &state,
-                    account_id,
-                    user_id,
-                    &plan_slug,
-                    quoted(amount, &billing_cycle),
-                    filed_because,
-                    None,
-                )
-                .await
-            };
-            tracing::error!(
-                "checkout/create REFUSED: {reason} for account {account_id} asking for {plan_slug} (recorded={recorded})"
-            );
-            let message = if recorded {
-                format!(
-                    "No charge was made — nothing was sent to a payment provider, so you cannot \
-                     be billed. Your request has been recorded for the platform team, who can \
-                     switch this workspace onto the plan you picked by hand.{}",
-                    if receipt_emailed {
-                        " A copy of your request has been emailed to you."
-                    } else {
-                        ""
-                    }
-                )
-            } else {
-                "No charge was made — nothing was sent to a payment provider, so you cannot be \
-                 billed. Upgrades are not switched on for this installation yet, and your request \
-                 could not be recorded this time. Press Upgrade again in a moment; if it keeps \
-                 failing, contact support."
-                    .to_string()
-            };
-            return Ok((
-                // 424, not 503 (2026-11-17): this is the BUYER's arm, and every sibling app answers
-                // it 424 (`ADASwift`, `FunnelSwift`, `IncentiveSwift`, `missedcallrespondr` all ship
-                // `FAILED_DEPENDENCY` with `payment_provider_not_configured`). A missing configuration
-                // is not a dead service, and a 5xx is the one class this fleet's CDN may replace with
-                // its own error page — which would swallow the buyer-first sentence below and leave
-                // the upgrade screen showing nothing it can act on. Clients key on the `error` code and
-                // on `message`; the status now matches the code it always sent.
-                StatusCode::FAILED_DEPENDENCY,
-                Json(json!({
-                    "error": "payment_provider_not_configured",
-                    "message": message,
-                    "configured": false,
-                    "request_recorded": recorded,
-                    "receipt_emailed": receipt_emailed
-                })),
-            ));
         }
     };
 

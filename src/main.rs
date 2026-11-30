@@ -36,6 +36,9 @@ mod n8n_converter;
 mod n8n_provision;
 mod notify;
 mod path_rejection;
+// Three selectable payment-processor slots (Stripe/NMI/EPI) + one active per workspace
+// (kanban t_4bdff519). Ported from CoreSwift t_4241f51d.
+mod payment_processors;
 // Fleet-standard mint surface `/api/personal-api-keys` (P1c, card t_29efde4c): thin wrappers over
 // `handlers::api_key_handler`, mounted on the root router (outside the `/api/v1` nest) with the app's
 // own auth middleware.

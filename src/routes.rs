@@ -1054,6 +1054,13 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/bridge", bridge_routes)
         .nest("/n8n", n8n_routes)
         .nest("/provider-keys", provider_keys_routes)
+        // Three selectable payment-processor slots (kanban t_4bdff519). Nested here, beside
+        // `/provider-keys`, so it inherits the app's auth + per-account rate limit + body-read
+        // deadline; the sub-router adds no layer of its own.
+        .nest(
+            "/payment-processors",
+            crate::payment_processors::router(state.clone()),
+        )
         .nest("/integration-destinations", integration_center_routes)
         .nest("/integrations", user_integration_routes)
         .nest("/renditions", rendition_routes)
@@ -1347,6 +1354,21 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/webhooks/paypal",
             post(handlers::checkout_handler::paypal_webhook),
+        )
+        // Payment-processor receivers (kanban t_4bdff519). Anonymous by necessity: the provider
+        // posts with no session and its OWN signature is the credential, verified BEFORE the body is
+        // parsed (see `payment_processors::webhooks`). A signed event is RECORDED, never acted on.
+        .route(
+            "/webhooks/payment/stripe",
+            post(crate::payment_processors::webhooks::stripe),
+        )
+        .route(
+            "/webhooks/payment/nmi",
+            post(crate::payment_processors::webhooks::nmi),
+        )
+        .route(
+            "/webhooks/payment/epi",
+            post(crate::payment_processors::webhooks::epi),
         )
         .layer(axum::middleware::from_fn_with_state(
             body_read_deadline,

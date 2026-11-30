@@ -189,6 +189,13 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     // surface: an unverified delivery is refused, never answered with tenant data.
     "/api/v1/webhooks/stripe",
     "/api/v1/webhooks/paypal",
+    // --- the three payment-processor receivers (kanban t_4bdff519) --------------------------------
+    // Stripe, NMI and EPI post here with no session; the receiver verifies the provider's OWN
+    // signature over the raw body BEFORE parsing anything and records a verified event, never
+    // acting on it (no money state changes here).
+    "/api/v1/webhooks/payment/stripe",
+    "/api/v1/webhooks/payment/nmi",
+    "/api/v1/webhooks/payment/epi",
     // --- the mail provider's delivery receiver (kanban t_473a6895) ------------------------------
     // Mailgun posts a delivery here with no session; the credential is the per-domain signing key
     // the handler verifies against `timestamp` + `token` + `signature`. A domain with no key
@@ -468,6 +475,9 @@ mod tests {
             "/api/v1/templates",
             "/api/v1/dashboard/stats",
             "/api/v1/provider-keys",
+            // The account-admin payment-processor surface (kanban t_4bdff519): BYOK credentials,
+            // never anonymous.
+            "/api/v1/payment-processors",
             "/api/v1/api-keys",
             "/api/v1/credits/balance",
             "/api/v1/portfolio-companies",
@@ -510,6 +520,11 @@ mod tests {
             "/api/v1/bridge-ping",
             "/api/v1/webhooks/stripe",
             "/api/v1/webhooks/paypal",
+            // The three payment-processor receivers (kanban t_4bdff519): the provider's own
+            // signature is the credential, so they are anonymous by construction.
+            "/api/v1/webhooks/payment/stripe",
+            "/api/v1/webhooks/payment/nmi",
+            "/api/v1/webhooks/payment/epi",
             "/api/v1/auth/avatar/user-one",
             // The marketing pricing page's price list: read before a visitor has an account.
             "/api/v1/public/plans",
@@ -708,7 +723,10 @@ mod tests {
         // Pin RE-MEASURED 2026-11-22: PUBLIC_ROUTES holds 24 — the provider's delivery-events
         // receiver (`/api/v1/webhooks/mailgun/events/{token}`, a hard bounce or complaint has to
         // reach the app with no session) joined the deliberate anonymous list, 24 + 10 = 34.
-        assert_eq!(super::PUBLIC_ROUTES.len(), 24, "PUBLIC_ROUTES size");
+        // Pin RE-MEASURED 2026-11-30: PUBLIC_ROUTES holds 27 — the three payment-processor
+        // receivers (`/api/v1/webhooks/payment/{stripe,nmi,epi}`, kanban t_4bdff519) joined the
+        // deliberate anonymous list, 27 + 10 = 37.
+        assert_eq!(super::PUBLIC_ROUTES.len(), 27, "PUBLIC_ROUTES size");
         assert_eq!(super::INTERNAL_ROUTES.len(), 10, "INTERNAL_ROUTES size");
         // The 22 deliberate anonymous placements the census found, minus the 2 moved to the
         // protected router, plus `/api/v1/auth/avatar/{user_id}` (the account-picture READ, card
@@ -719,7 +737,7 @@ mod tests {
         // session), plus the two public support-desk routes above.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            34
+            37
         );
     }
 

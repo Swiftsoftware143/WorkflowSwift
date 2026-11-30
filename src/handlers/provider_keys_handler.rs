@@ -36,6 +36,50 @@ pub(crate) fn mask_key(key: &str) -> String {
     }
 }
 
+/// Merge newly submitted companion credentials into the stored sealed map (kanban t_4bdff519).
+///
+/// Rules, all of them load-bearing for a real console:
+///   * an EMPTY value is ignored — re-saving the row and leaving a companion blank must not erase the
+///     value that is already working;
+///   * a value that equals the MASK of what is stored keeps the stored secret (the client
+///     round-trips what it was shown);
+///   * everything else is sealed for this account before it is written.
+async fn merge_secrets(
+    db: &sqlx::PgPool,
+    existing: Option<&serde_json::Value>,
+    submitted: Option<&serde_json::Value>,
+) -> Result<serde_json::Value, AppError> {
+    let mut out = serde_json::Map::new();
+    let empty = serde_json::Value::Object(serde_json::Map::new());
+    let current = existing.unwrap_or(&empty);
+    if let serde_json::Value::Object(map) = current {
+        for (field, sealed) in map {
+            if let Some(sealed) = sealed.as_str() {
+                out.insert(field.clone(), json!(sealed));
+            }
+        }
+    }
+    if let Some(serde_json::Value::Object(map)) = submitted {
+        for (field, value) in map {
+            let Some(plain) = value.as_str().map(str::trim).filter(|v| !v.is_empty()) else {
+                continue;
+            };
+            let already_masked = match current.get(field).and_then(|v| v.as_str()) {
+                Some(sealed) => {
+                    let opened = key_crypto::open_in(db, sealed).await?;
+                    !opened.trim().is_empty() && mask_key(&opened) == plain
+                }
+                None => false,
+            };
+            if already_masked {
+                continue;
+            }
+            out.insert(field.clone(), json!(key_crypto::seal_in(db, plain).await?));
+        }
+    }
+    Ok(serde_json::Value::Object(out))
+}
+
 // ============================
 // CRUD endpoints
 // ============================
@@ -53,7 +97,7 @@ pub async fn list_provider_keys(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let rows = sqlx::query(
-        r#"SELECT id, provider, api_key, base_url, metadata, is_active, created_at, updated_at
+        r#"SELECT id, provider, api_key, secrets, base_url, metadata, is_active, created_at, updated_at
            FROM provider_keys
            WHERE COALESCE(aid, tenant_id) = $1
            ORDER BY provider ASC"#,
@@ -84,6 +128,21 @@ pub async fn list_provider_keys(
 
         let base_url: Option<String> = row.try_get("base_url").unwrap_or(None);
         let metadata: serde_json::Value = row.try_get("metadata").unwrap_or(json!({}));
+        // Companion credentials, opened per value ONLY to build the mask (kanban t_4bdff519). The
+        // sealed map is never returned, and neither is any companion in clear.
+        let stored_secrets: serde_json::Value = row.try_get("secrets").unwrap_or(json!({}));
+        let mut secrets_masked = serde_json::Map::new();
+        if let serde_json::Value::Object(map) = &stored_secrets {
+            for (field, sealed) in map {
+                if let Some(sealed) = sealed.as_str() {
+                    if let Ok(plain) = key_crypto::open_in(&state.db, sealed).await {
+                        if !plain.trim().is_empty() {
+                            secrets_masked.insert(field.clone(), json!(mask_key(&plain)));
+                        }
+                    }
+                }
+            }
+        }
         let created_at: DateTime<Utc> = row.try_get("created_at").unwrap_or_else(|_| Utc::now());
         let updated_at: DateTime<Utc> = row.try_get("updated_at").unwrap_or_else(|_| Utc::now());
 
@@ -97,6 +156,9 @@ pub async fn list_provider_keys(
             "sealed": key_crypto::is_encrypted(stored_key),
             "base_url": base_url,
             "metadata": metadata,
+            // Which companions are present, each masked (kanban t_4bdff519) — never a value, never
+            // the `enc:v1:` envelope.
+            "secrets_masked": secrets_masked,
             "is_active": row.try_get::<bool, _>("is_active").unwrap_or(false),
             "created_at": created_at.to_rfc3339(),
             "updated_at": updated_at.to_rfc3339(),
@@ -171,6 +233,18 @@ pub async fn upsert_provider_key(
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty());
     let metadata = req.get("metadata").cloned().unwrap_or(json!({}));
+    // Companion credentials (kanban t_4bdff519): an optional `secrets` OBJECT, each non-empty value
+    // sealed individually before it is written. Anything but an object is refused in words.
+    let secrets_submitted = match req.get("secrets") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) if v.is_object() => Some(v),
+        Some(_) => {
+            return Err(AppError::BadRequest(
+                "secrets must be a JSON object mapping each companion field to its value"
+                    .to_string(),
+            ))
+        }
+    };
     let is_active = req
         .get("is_active")
         .and_then(|v| v.as_bool())
@@ -185,8 +259,8 @@ pub async fn upsert_provider_key(
     // so re-saving the displayed preview replaced a working credential with it and the pane then
     // looked unchanged. A preview keeps the stored ciphertext untouched; a preview with nothing
     // stored is refused, because storing it would create a key that can never authenticate.
-    let stored_key: Option<String> = sqlx::query_scalar(
-        "SELECT COALESCE(api_key,'') FROM provider_keys \
+    let stored: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT COALESCE(api_key,''), COALESCE(secrets,'{}'::jsonb) FROM provider_keys \
          WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 \
          ORDER BY updated_at DESC NULLS LAST LIMIT 1",
     )
@@ -194,7 +268,7 @@ pub async fn upsert_provider_key(
     .bind(&provider)
     .fetch_optional(&state.db)
     .await?;
-    let stored_key = stored_key.unwrap_or_default();
+    let (stored_key, stored_secrets) = stored.unwrap_or_else(|| (String::new(), json!({})));
     let key_kept = key_crypto::is_mask_like(api_key);
     if key_kept && stored_key.trim().is_empty() {
         return Err(AppError::BadRequest(
@@ -208,19 +282,26 @@ pub async fn upsert_provider_key(
         key_crypto::encrypt_for_storage(&state.db, api_key).await?
     };
 
+    // The companions follow the same round-trip rule, one sealed value each: a blank field keeps
+    // what is stored, a value equal to the displayed mask keeps the stored secret, and everything
+    // else is sealed for this account before it is written (kanban t_4bdff519).
+    let stored_companions =
+        merge_secrets(&state.db, Some(&stored_secrets), secrets_submitted).await?;
+
     // Upsert. `aid` is the account scope in this app; `tenant_id` is the legacy column from
     // before the tenant->account rename (migration 034) and is mirrored with the account id
     // so older readers still find a value.
     // `api_key` holds `enc:v1:` + base64 ciphertext, never the plaintext value.
     let result = sqlx::query(
-        r#"INSERT INTO provider_keys (id, aid, tenant_id, provider, api_key, base_url, metadata, is_active)
-           VALUES ($1, $2, $2, $3, $4, $5, $6, $7)
+        r#"INSERT INTO provider_keys (id, aid, tenant_id, provider, api_key, base_url, metadata, is_active, secrets)
+           VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (aid, provider)
            DO UPDATE SET
                api_key = EXCLUDED.api_key,
-               base_url = EXCLUDED.base_url,
-               metadata = EXCLUDED.metadata,
+               base_url = COALESCE(EXCLUDED.base_url, provider_keys.base_url),
+               metadata = CASE WHEN EXCLUDED.metadata = '{}'::jsonb THEN provider_keys.metadata ELSE EXCLUDED.metadata END,
                is_active = EXCLUDED.is_active,
+               secrets = EXCLUDED.secrets,
                updated_at = NOW()"#,
     )
     .bind(Uuid::new_v4())
@@ -230,6 +311,7 @@ pub async fn upsert_provider_key(
     .bind(base_url)
     .bind(&metadata)
     .bind(is_active)
+    .bind(&stored_companions)
     .execute(&state.db)
     .await?;
 
