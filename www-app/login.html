@@ -129,9 +129,12 @@ fetch("/api/v1/auth/login",{method:"POST",headers:{"Content-Type":"application/j
 .then(function(d){var t=d.token||d.access_token;
 if(!t){m.className="msg e";m.textContent="Login response carried no session token";b.disabled=false;return}
 try{localStorage.setItem("ws_fs_token",t);sessionStorage.setItem("wf_token",t)}catch(ex){}
-/* The session is handed over OUT OF BAND: /login and /app are the same origin, so the storages
-   above are already visible to the SPA, and the bearer token is never put in the URL. */
-window.location.replace("/app")})
+/* The session is handed over OUT OF BAND: /login and the console are the same origin, so the
+   storages above are already visible to the SPA, and the bearer token is never put in the URL.
+   The console is served at /dashboard/ (measured 2026-11-30: this used to send every sign-in to
+   /app, which the app vhost answers 404 — no file, no directory, no rule — so each customer who
+   signed in landed on "That page isn't here"). */
+window.location.replace("/dashboard/")})
 .catch(function(err){m.className="msg e";m.textContent=err.message;b.disabled=false});
 }
 
