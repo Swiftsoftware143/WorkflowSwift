@@ -121,7 +121,7 @@ function syncBoxHtml(){
   var tags = (SYNC.tags || []).join(', ');
   var h = '<div class="sync-box" style="margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px">';
   h += '<h3 style="font-size:14px;font-weight:600;margin:0">Automatic lead sync</h3>';
-  h += '<p class="muted" style="margin:6px 0 0">When this is on, every person your workflows capture is also delivered to your own CoreSwift account — on the list you pick here, and tagged with what they responded to. Off (the default) keeps every capture inside WorkflowSwift.</p>';
+  h += '<p class="muted" style="margin:6px 0 0">When this is on, every person your workflows capture is also delivered to your own CoreSwift account — on the list you pick here, and tagged with what they responded to. Off keeps every capture inside WorkflowSwift.</p>';
   h += '<label for="sync-enabled">Lead sync</label>';
   h += '<select id="sync-enabled" class="input sync-enabled">'
      + '<option value="false"' + (SYNC.enabled ? '' : ' selected') + '>Off — captures stay in WorkflowSwift</option>'
@@ -405,5 +405,24 @@ document.getElementById('logout').onclick = function(){
 
 load();
 </script>
+<script>
+// Inline guide for THIS screen (kanban t_26a98918). The Integrations page is its own document, not a
+// console tab, so it carries its own map entry — a page the map does not know gets no guide at all.
+window.appGuidePages = {
+  integrations: {
+    title: "Integrations",
+    desc: "The services this workspace can connect to. CoreSwift sits first: paste a lead-delivery key from your own CoreSwift account and press Connect — connecting is the switch, so from then on every person your workflows capture is also delivered to your CRM. The Automatic lead sync box then lets you choose the list, add tags and map fields, and the CoreSwift column on Leads tells you what happened to each delivery.",
+    actions: [
+      "Create a lead-delivery key in CoreSwift under Integration Center → Lead-delivery keys",
+      "Paste it on the CoreSwift card and press Connect",
+      "Pick the list to deliver into, add any extra tags, then press Save lead sync",
+      "Press + Add mapping to send a captured answer into a CoreSwift field",
+      "Check the CoreSwift column on Leads to see whether each lead reached the CRM"
+    ]
+  }
+};
+</script>
+<script src="/inline-guide-widget.js?v=20261106a"></script>
+<script>window.inlineGuidePage && window.inlineGuidePage('integrations');</script>
 </body>
 </html>

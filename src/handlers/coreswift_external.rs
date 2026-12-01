@@ -497,15 +497,22 @@ pub fn sync_settings_from_value(v: &Value) -> SyncSettings {
 /// Load an account's sync switch. A read error is treated as OFF and logged: an unreadable switch
 /// must never ship an account's leads somewhere the account did not ask for.
 pub async fn load_sync_settings(state: &AppState, aid: Uuid) -> SyncSettings {
-    let stored: Result<Option<Value>, sqlx::Error> =
-        sqlx::query_scalar("SELECT (settings -> $2) FROM accounts WHERE id = $1")
+    // The SCALAR is `Option<Value>`, not `Value`: `settings -> 'coreswift_sync'` is SQL NULL both for
+    // an account with no settings document and for one that simply has not connected yet, and a
+    // non-Option scalar fails the decode ("unexpected null; try decoding as an `Option`"). Measured
+    // live 2026-12-01: every lead capture on a fresh account logged that warning and the CoreSwift
+    // key save answered 500 "Database error" (kanban t_26a98918) — the trap is that the annotation
+    // `Result<Option<Value>>` around `fetch_optional` types the ROW as Option<Value>, leaving the
+    // COLUMN as Value. The turbofish below types the column, so the outer Option is the row.
+    let stored: Result<Option<Option<Value>>, sqlx::Error> =
+        sqlx::query_scalar::<_, Option<Value>>("SELECT settings -> $2 FROM accounts WHERE id = $1")
             .bind(aid)
             .bind(SYNC_SETTINGS_KEY)
             .fetch_optional(&state.db)
             .await;
     match stored {
-        Ok(Some(v)) => sync_settings_from_value(&v),
-        Ok(None) => SyncSettings::default(),
+        Ok(Some(Some(v))) => sync_settings_from_value(&v),
+        Ok(Some(None)) | Ok(None) => SyncSettings::default(),
         Err(e) => {
             tracing::warn!(%aid, "coreswift sync setting unreadable, treating as off: {e}");
             SyncSettings::default()
@@ -539,12 +546,16 @@ pub async fn write_sync_settings(state: &AppState, aid: Uuid, doc: &Value) -> Re
 /// NEVER reversed — otherwise the next key re-save would silently resume shipping a workspace's
 /// leads. Any `list_id`/`tags` already stored are preserved.
 pub async fn ensure_coreswift_sync_default(state: &AppState, aid: Uuid) -> Result<(), AppError> {
+    // Column typed `Option<Value>` through the turbofish (see load_sync_settings): an account with
+    // no `coreswift_sync` key holds SQL NULL there, and decoding that into `Value` failed the
+    // whole key save with a 500 (kanban t_26a98918).
     let current: Option<Value> =
-        sqlx::query_scalar("SELECT settings -> $2 FROM accounts WHERE id = $1")
+        sqlx::query_scalar::<_, Option<Value>>("SELECT settings -> $2 FROM accounts WHERE id = $1")
             .bind(aid)
             .bind(SYNC_SETTINGS_KEY)
             .fetch_optional(&state.db)
-            .await?;
+            .await?
+            .flatten();
 
     // An explicit boolean `enabled` — the object form `{"enabled": false}` or a hand-written bare
     // boolean — is the account's stated preference; the default must never reverse it.

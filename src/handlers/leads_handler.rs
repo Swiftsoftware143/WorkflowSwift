@@ -29,6 +29,13 @@ pub struct Lead {
     pub workflow_id: Option<Uuid>,
     pub notes: Option<String>,
     pub custom_fields: serde_json::Value,
+    // What happened to this lead's CoreSwift delivery (migration 137). The customer opens the lead,
+    // not the app log, so the outcome and the hub's own refusal sentence travel with the row and are
+    // shown in the console's CoreSwift column (kanban t_26a98918). NULL = never attempted (sync off,
+    // or the lead predates it); 'pushed' / 'failed' / 'skipped' otherwise.
+    pub coreswift_sync_status: Option<String>,
+    pub coreswift_sync_detail: Option<String>,
+    pub coreswift_synced_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
@@ -74,7 +81,7 @@ pub struct UpdateInput {
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields, created_at, updated_at FROM leads"
+        "SELECT id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields, coreswift_sync_status, coreswift_sync_detail, coreswift_synced_at, created_at, updated_at FROM leads"
     };
 }
 

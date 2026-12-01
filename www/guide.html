@@ -686,6 +686,36 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         <code>POST /integrations/coreswift/push</code> pushes captured leads manually. The key itself is stored per
         account through the provider-key surface (<code>GET/POST /api/v1/provider-keys</code>) — the credential store
         every delivery path in this app reads.</li>
+      <li><strong>CoreSwift lead sync — one switch, on the Integrations screen</strong>: the CoreSwift
+        card is the first one on the <strong>Integrations</strong> screen. Create a lead-delivery key inside
+        your CoreSwift account (<strong>Integration Center → Lead-delivery keys</strong>), paste it on that
+        card and press <em>Connect</em>. <strong>Connecting is the switch</strong>: saving the key turns lead
+        sync on, so from then on every person your workflows capture is also delivered to your own CoreSwift
+        account. The card then shows an <strong>Automatic lead sync</strong> box where you can turn it off,
+        pick the CoreSwift list to deliver into (or <em>No list — into the CRM only</em>), add extra tags and
+        press <em>Save lead sync</em>; each lead arrives tagged with what it responded to. An explicit
+        <em>Off</em> is remembered — re-saving the key never quietly turns delivery back on. The box only
+        appears once a key is on file, because a switch with no key would turn every capture into a silent
+        skip. A capture is never lost: if CoreSwift cannot be reached, the delivery is queued and retried on
+        its own, and a retry updates the same person — CoreSwift matches on email, so nothing is
+        duplicated.</li>
+      <li><strong>CoreSwift field mapping (Zapier-style)</strong>: under the tags on that same box is a
+        <strong>Field mapping</strong> list. Each rule takes a source — <code>name</code>, <code>email</code>,
+        <code>phone</code>, <code>company</code>, or <code>field:&lt;answer key&gt;</code> for an answer your
+        form or workflow captured (for example <code>field:company_size</code>) — and points it at a
+        CoreSwift field you name: one of the contact columns (first name, last name, email, phone, company)
+        or any other field. A name that is not a contact column becomes a custom field, created
+        automatically the first time a value lands in it. A rule only fills a gap: it never overwrites a
+        value the capture already supplied. Press <em>+ Add mapping</em> for another rule, then
+        <em>Save lead sync</em>. Up to 30 rules; duplicates are collapsed and a rule naming an unknown
+        source is dropped when you save.</li>
+      <li><strong>When CoreSwift refuses a lead</strong>: the <strong>Leads</strong> screen carries a
+        <strong>CoreSwift</strong> column on every row. <em>Sent</em> means the person reached your CRM;
+        <em>Failed</em> prints CoreSwift's own reason beside it, and the delivery is retried on its own;
+        <em>Skipped</em> says why nothing was sent (for example CoreSwift is not connected); a dash means no
+        attempt was made — lead sync was off when that lead arrived. The same outcome is on the lead through
+        the API as <code>coreswift_sync_status</code>, <code>coreswift_sync_detail</code> and
+        <code>coreswift_synced_at</code>.</li>
       <li><strong>Integration targets</strong> (<code>/integration-targets</code>) are the configured destinations a run can push
         to. A target routes by EITHER a literal <code>webhook_url</code> OR a <code>provider_preset</code> chosen from the
         provider catalogue (<code>GET /provider-presets</code>); the admin console's <strong>Integrations →

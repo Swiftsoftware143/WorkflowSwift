@@ -1092,12 +1092,21 @@ when it is set.</p>
       <td>Manual push of captured leads</td>
       </tr>
       <tr>
+      <td><code>/api/v1/integrations/coreswift/sync</code></td>
+      <td>GET/PUT</td>
+      <td>Automatic lead sync for the workspace: <code>{"enabled":true,"list_id":"&lt;uuid&gt;|null","tags":[],"mapping":[{"from":"field:&lt;answer key&gt;","to":"&lt;CoreSwift field&gt;"}]}</code> (the GET is <code>…/status</code> under <code>sync</code>). Saving a <code>coreswift</code> provider key defaults <code>enabled</code> to true for an account holding no stored preference; an explicit <code>false</code> is never reversed by a later key save. Mapping rules: at most 30, 80 characters per side, unknown sources dropped, duplicates collapsed, applied after the list and tags and only where the capture left the field empty.</td>
+      </tr>
+      <tr>
       <td><code>/api/v1/user-keys</code></td>
       <td>GET/POST</td>
       <td>Per-user integration keys (+ <code>/{id}</code> DELETE, <code>/{id}/reveal</code>, <code>/{id}/regenerate</code>)</td>
       </tr>
       </tbody>
       </table>
+      <p>The outcome of every delivery is recorded on the lead itself (<code>coreswift_sync_status</code> /
+      <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>) and shown to the tenant in the console's
+      Leads screen. A hub refusal is queued in <code>coreswift_push_queue</code> and retried by the app's own worker,
+      so a Failed row is a snapshot of one attempt, not a lost lead.</p>
       <p>The per-user <code>user_integrations</code> family (<code>GET</code>/<code>POST /api/v1/integrations</code>, <code>/native</code>,
       <code>/native/{provider}</code>, <code>DELETE /{provider}</code>, <code>/health-check</code>) and the console's "My Integrations"
       panel were RETIRED on 2026-10-02 (kanban t_cb839034): that store had 0 rows and no delivery path

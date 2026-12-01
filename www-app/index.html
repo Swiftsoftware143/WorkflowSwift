@@ -237,7 +237,7 @@ window.appGuidePages = {
   renditions:    { title: "Renditions", desc: "The generated media versions of a workflow's output \u2014 the finished files it produces.", actions: ["Open a rendition", "Check what has finished"] },
   instances:     { title: "Instances", desc: "Individual runs of a workflow \u2014 one per lead going through it. This is the history of what actually ran.", actions: ["See which runs succeeded", "Open a run to see its steps"] },
   automations:   { title: "Automations", desc: "What starts a workflow on its own \u2014 a schedule, a new lead, or an event.", actions: ["Add an automation", "Pause one"] },
-  leads:         { title: "Leads", desc: "The people your workflows have captured, with where each one is in the process.", actions: ["Search your leads", "Open a lead's history"] },
+  leads:         { title: "Leads", desc: "The people your workflows have captured, with where each one is in the process. The CoreSwift column shows what happened when that lead was sent to your CRM — Sent, Failed with CoreSwift's own reason beside it, or Skipped and why; a dash means no attempt was made because lead sync was off when the lead arrived.", actions: ["Search your leads", "Open a lead's history", "Read the CoreSwift column to see whether a lead reached your CRM", "Check the Integrations screen if a delivery keeps failing"] },
   prospecting:   { title: "Prospecting", desc: "Find new prospects that match who you want to reach, then start a workflow on them.", actions: ["Run a search", "Save the results"] },
   "brand-monitor": { title: "Brand Monitor", desc: "Watch where your brand is mentioned so nothing important is missed.", actions: ["Set what to watch", "Review recent mentions"] },
   competitors:   { title: "Competitors", desc: "Keep an eye on the competitors you follow and what they are doing.", actions: ["Add a competitor", "Review their activity"] },
@@ -625,6 +625,18 @@ const Avatar = ({ u, size, stamp, id }) => {
 const statusBadge = (s) => {
   const m = { active:'b-green', pending:'b-amber', running:'b-blue', completed:'b-green', failed:'b-red', draft:'b-gray', deleted:'b-red', paused:'b-gray', won:'b-green', lost:'b-red', open:'b-blue', closed:'b-gray' };
   return html`<span class="badge ${m[String(s).toLowerCase()] || 'b-gray'}">${s || '—'}</span>`;
+};
+// What happened to this lead's delivery to CoreSwift. The lead row carries the outcome AND the
+// reason the hub gave, so a refusal is visible where the lead lives — not only in the app log
+// (kanban t_26a98918). Blank means no attempt: lead sync was off when the lead arrived. The reason
+// is printed in full beside the badge (a tooltip is not reachable on a phone).
+const syncBadge = (s, detail) => {
+  const k = String(s || '').toLowerCase();
+  if (!k) return html`<span class="text-gray-400">—</span>`;
+  const m = { pushed:'b-green', failed:'b-red', skipped:'b-gray' };
+  const label = { pushed:'Sent', failed:'Failed', skipped:'Skipped' }[k] || k;
+  const why = String(detail || '').trim();
+  return html`<span class="badge ${m[k] || 'b-gray'}">${label}</span>${why ? ' ' + why : ''}`;
 };
 const fmtDate = (d) => d ? new Date(d).toLocaleString() : '—';
 const fmtAmt = (n) => n === undefined || n === null ? '—' : Number(n).toLocaleString();
@@ -1618,8 +1630,8 @@ const LeadsView = () => {
         <div class="flex gap-2 items-center"><button class="btn text-sm" onClick=${openLeadModal}>+ Add Lead</button><${SurfaceFilter} value=${S.leadSurface} onChange=${setLeadSurface} /><button class="btn-outline text-sm" onClick=${loadLeads} disabled=${S.loading}>${S.loading?spinner():'Refresh'}</button></div>
       </header>
       ${list.length === 0 ? html`<div class="empty">No leads yet.</div>` : html`
-      <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>
-        ${list.map(l => html`<tr key=${l.id}><td class="font-semibold">${l.name || '—'}</td><td>${l.email || '—'}</td><td>${l.company || '—'}</td><td>${statusBadge(l.status || 'new')}</td><td>${fmtDate(l.created_at)}</td><td class="text-right"><button class="btn-red text-xs" onClick=${()=>delLead(l.id)}>Del</button></td></tr>`)}
+      <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Status</th><th>CoreSwift</th><th>Created</th><th></th></tr></thead><tbody>
+        ${list.map(l => html`<tr key=${l.id}><td class="font-semibold">${l.name || '—'}</td><td>${l.email || '—'}</td><td>${l.company || '—'}</td><td>${statusBadge(l.status || 'new')}</td><td>${syncBadge(l.coreswift_sync_status, l.coreswift_sync_detail)}</td><td>${fmtDate(l.created_at)}</td><td class="text-right"><button class="btn-red text-xs" onClick=${()=>delLead(l.id)}>Del</button></td></tr>`)}
       </tbody></table></div>`}
     </div>`;
 };

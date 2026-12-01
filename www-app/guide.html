@@ -700,18 +700,23 @@
         account through the provider-key surface (<code>GET/POST /api/v1/provider-keys</code>) — the credential store
         every delivery path in this app reads.</li>
       <li><strong>CoreSwift lead sync — on/off, into a list, with tags</strong>: the <em>Integrations</em> screen
-        carries an <strong>Automatic lead sync</strong> box on the CoreSwift card. <strong>Off is the
-        default</strong>: every capture stays inside WorkflowSwift. Switch it on, pick one of <em>your</em>
+        carries an <strong>Automatic lead sync</strong> box on the CoreSwift card, and the box appears only
+        once a CoreSwift key is on file. <strong>Connecting is the switch</strong>: saving the key turns lead
+        sync on, and an explicit <em>Off</em> is remembered — re-saving the key never quietly resumes
+        delivery. With it on, pick one of <em>your</em>
         CoreSwift lists and (optionally) extra tags, then press <em>Save lead sync</em> — from then on every
         person your workflows capture is also delivered to your own CoreSwift account, on that list, tagged
         with the workflow they came through (the tag is whatever your workflow is called; nothing is renamed
         on the way). The screen is the same document an operator can script with
         <code>PUT /api/v1/integrations/coreswift/sync</code> (<code>{"enabled":true,"list_id":"&lt;list
         id&gt;","tags":[]}</code>) and read back in <code>GET /integrations/coreswift/status</code> under
-        <code>sync</code>. A capture is never lost: the lead row records
-        <code>coreswift_sync_status</code> / <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>,
-        and a CoreSwift failure is queued and retried automatically (a retry updates the same person — CoreSwift
-        matches on email, so nothing is duplicated). An account with no CoreSwift key cannot switch it on.</li>
+        <code>sync</code>. A capture is never lost: the <em>Leads</em> screen carries a
+        <strong>CoreSwift</strong> column — <em>Sent</em>, <em>Failed</em> with CoreSwift's own reason beside
+        it, or <em>Skipped</em> and why — and a CoreSwift failure is queued and retried automatically (a retry
+        updates the same person — CoreSwift matches on email, so nothing is duplicated). The same outcome is
+        on the lead through the API as <code>coreswift_sync_status</code> /
+        <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>. An account with no CoreSwift key
+        cannot switch it on.</li>
       <li><strong>CoreSwift field mapping (Zapier-style)</strong>: below the tags, the <em>Field mapping</em>
         list on that same box sends a value from your lead to a CoreSwift field. Each rule takes a source —
         <code>name</code>, <code>email</code>, <code>phone</code>, <code>company</code>, or
