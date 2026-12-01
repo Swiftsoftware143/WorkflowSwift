@@ -1209,15 +1209,19 @@ const renderTplGrid = () => {
   let indName=''; try { indName = currentIndustryName()||slug; } catch(e){ indName = slug; }
   const esc = (x) => String(x==null?'':x).replace(/[<>&"]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
   const isPaid = S.plan ? !!S.plan.is_paid : false;
-  const lockAll = !isPaid;
-  const unlock = (t) => (!lockAll && t.category && slug && t.category === slug);
+  // FREE may install templates (the plan row promises max_templates: 3); the backend's
+  // max_workflows gate refuses the fourth install with its own upgrade sentence. PAID keeps the
+  // industry-scoped gallery, where a template outside the tenant's industry is the upsell.
+  const unlock = (t) => isPaid
+    ? (!!t.category && !!slug && t.category === slug)
+    : (!!t.is_mine || !!t.is_public);
   // Why a card is locked, in the card itself. Measured live 2026-10-26: every locked card on a
   // FREE plan read "Not in Marketing Agency" — the industry reason — even for a template filed
   // under that very industry, because the wholesale plan lock (lockAll) was reported as an
   // industry mismatch. The industry note only means anything once the plan is paid.
-  const lockedChip = lockAll
-    ? 'Upgrade required'
-    : (slug ? 'Not in ' + esc(indName || slug) : 'Upgrade required');
+  const lockedChip = isPaid
+    ? (slug ? 'Not in ' + esc(indName || slug) : 'Upgrade required')
+    : 'Not in your plan';
   const msgEl = document.getElementById('tpl-plan-msg');
   if (msgEl) {
     const isPaid = S.plan ? !!S.plan.is_paid : false;
@@ -1229,7 +1233,7 @@ const renderTplGrid = () => {
     const planName = (S.plan && (S.plan.name || S.plan.plan_name)) || '';
     msgEl.textContent = isPaid
       ? ("Industry: " + indTxt + " — templates outside your industry require an upgrade")
-      : ((planName ? "Plan: " + planName + " — " : "") + "upgrade to unlock every template.");
+      : ((planName ? "Plan: " + planName + " — " : "") + "templates are included. Install up to your plan's limit — the next one past it asks you to upgrade.");
   }
   if (!list.length) { root.innerHTML = '<div class="empty">No templates available.</div>'; return; }
   const cards = list.map(t => {
