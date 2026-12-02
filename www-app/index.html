@@ -640,6 +640,27 @@ const syncBadge = (s, detail) => {
 };
 const fmtDate = (d) => d ? new Date(d).toLocaleString() : '—';
 const fmtAmt = (n) => n === undefined || n === null ? '—' : Number(n).toLocaleString();
+// The RESULT a step produced, from its `output_data` (the engine writes the step's result there on
+// every attempt). A control that runs but never shows what it made is cosmetic: this surfaces the
+// outcome of a step — a webhook/http response body, a data-card metric, generated content, a
+// rendered asset id — beside its badge. A FAILED step's reason is already shown in red via
+// `error_message` (rendered next to the badge), so that is not duplicated here. Truncated so a long
+// upstream body cannot flood the run-history row.
+const logResult = (l) => {
+  const o = l && l.output_data;
+  if (o == null) return null;
+  if (typeof o === 'string') return o.trim() || null;
+  if (typeof o !== 'object') return String(o);
+  const g = (k) => { const v = o[k]; return (v == null || v === '') ? null : String(v); };
+  let head = g('response') || g('generated_content')
+    || (g('rendition_id') ? 'rendition ' + g('rendition_id') : null)
+    || (o.metric_value != null ? 'metric_value ' + JSON.stringify(o.metric_value) : null)
+    || g('reason');
+  if (head == null) head = JSON.stringify(o);
+  if (!head) return null;
+  const MAX = 500;
+  return head.length > MAX ? head.slice(0, MAX) + '…' : head;
+};
 // A NEGATIVE limit is the plan API's own "no limit" sentinel, not a number to print. /plans/capabilities
 // hands max_industries: -1 (and industries_remaining: -1) for a tier whose allowance is unlimited --
 // Enterprise today -- and this page used to read those out literally, so an Enterprise customer's own
@@ -1355,7 +1376,7 @@ const LogsModal = () => {
     ${logs === null ? html`<p class="text-sm text-gray-500">Loading…</p>`
       : logs.length === 0 ? html`<p class="text-sm text-gray-500">No log rows for this instance. Runs before execution logging was added have none.</p>`
       : html`<table class="table"><thead><tr><th>#</th><th>Step</th><th>Status</th><th>ms</th><th></th></tr></thead><tbody>
-        ${logs.map(l => html`<tr key=${l.id}><td>${(l.sort_order ?? 0) + 1}</td><td>${l.step_name}<div class="text-xs text-gray-400">${l.step_type}</div>${l.error_message ? html`<div class="text-xs text-red-600">${l.error_message}</div>` : null}${l.due_date ? html`<div class="text-xs text-gray-400">due ${fmtDate(l.due_date)}</div>` : null}</td><td>${statusBadge(l.status)}</td><td>${l.duration_ms ?? '—'}</td><td class="text-right whitespace-nowrap">${canDecideStep(l) ? (isWaitStep(l.step_type) ? html`<button class="btn-green text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'approve')}>Run now</button>` : html`<button class="btn-green text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'approve')}>Approve</button> <button class="btn-outline text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'reject')}>Reject</button>`) : null}</td></tr>`)}
+        ${logs.map(l => html`<tr key=${l.id}><td>${(l.sort_order ?? 0) + 1}</td><td>${l.step_name}<div class="text-xs text-gray-400">${l.step_type}</div>${logResult(l) ? html`<div class="text-xs text-gray-500" style="margin-top:2px;max-width:56ch;word-break:break-word"><span class="font-medium">Result:</span> ${logResult(l)}</div>` : null}${l.error_message ? html`<div class="text-xs text-red-600">${l.error_message}</div>` : null}${l.due_date ? html`<div class="text-xs text-gray-400">due ${fmtDate(l.due_date)}</div>` : null}</td><td>${statusBadge(l.status)}</td><td>${l.duration_ms ?? '—'}</td><td class="text-right whitespace-nowrap">${canDecideStep(l) ? (isWaitStep(l.step_type) ? html`<button class="btn-green text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'approve')}>Run now</button>` : html`<button class="btn-green text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'approve')}>Approve</button> <button class="btn-outline text-xs" onClick=${()=>decideStep(S.logsInstanceId, l.instance_step_id, 'reject')}>Reject</button>`) : null}</td></tr>`)}
       </tbody></table>`}
   <//>`;
 };
