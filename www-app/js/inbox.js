@@ -27,6 +27,7 @@ const InboxView = () => {
               <div class="flex gap-2 flex-shrink-0">
                 <button class="btn-outline text-sm" onClick=${() => showInboxRecords(d)} disabled=${busy}>Show records</button>
                 <button class="btn-outline text-sm" onClick=${() => verifyInboxDomain(d)} disabled=${busy}>Check again</button>
+                <button class="btn-outline text-sm" onClick=${() => delInboxDomain(d)} disabled=${busy}>Delete</button>
               </div></div>`)}
         <div class="flex gap-3 items-end flex-wrap" style="margin-top:16px">
           <div style="flex:1;min-width:200px">
@@ -48,7 +49,7 @@ const InboxView = () => {
           ? html`<div class="empty">No address yet — create the first one below.</div>`
           : boxes.map(b => html`<div class="flex items-center justify-between gap-3" style="padding:10px 0;border-bottom:1px solid #eef2f7" key=${b.id}>
               <div class="min-w-0"><strong>${b.email_address}</strong> <span class="text-sm text-gray-500">${b.status || ''}</span></div>
-              <div class="text-sm text-gray-500">${b.creates_ticket ? 'Also opens a ticket' : ''}</div></div>`)}
+              <div class="flex gap-2 flex-shrink-0 items-center"><span class="text-sm text-gray-500">${b.creates_ticket ? 'Also opens a ticket' : ''}</span><button class="btn-outline text-sm" onClick=${() => delInboxBox(b)} disabled=${busy}>Delete</button></div></div>`)}
         <div class="flex gap-3 items-end flex-wrap" style="margin-top:16px">
           <div style="flex:1;min-width:180px">
             <label class="text-sm font-semibold text-gray-700" for="boxDomain">On domain</label>
@@ -159,6 +160,30 @@ const addInboxBox = async () => {
   try {
     await API.post('/private-email/boxes', { domain_id: domainId, local_part: local });
     S.inboxMsg = { text: 'Address created. Mail to it now lands in the inbox.', ok: true };
+    S.inboxBoxes = null;
+    await loadInbox();
+  } catch (e) { S.inboxMsg = { text: e.message, ok: false }; }
+  S.inboxBusy = false; renderApp();
+};
+
+const delInboxDomain = async (d) => {
+  if (!confirm('Remove this domain? Mail to its addresses stops arriving.')) return;
+  S.inboxBusy = true; renderApp();
+  try {
+    await API.del('/private-email/domains/' + d.id);
+    S.inboxMsg = { text: 'Domain removed.', ok: true };
+    S.inboxDomains = null;
+    await loadInbox();
+  } catch (e) { S.inboxMsg = { text: e.message, ok: false }; }
+  S.inboxBusy = false; renderApp();
+};
+
+const delInboxBox = async (b) => {
+  if (!confirm('Delete this address? Mail to it stops arriving.')) return;
+  S.inboxBusy = true; renderApp();
+  try {
+    await API.del('/private-email/boxes/' + b.id);
+    S.inboxMsg = { text: 'Address removed.', ok: true };
     S.inboxBoxes = null;
     await loadInbox();
   } catch (e) { S.inboxMsg = { text: e.message, ok: false }; }

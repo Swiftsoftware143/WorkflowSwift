@@ -389,7 +389,7 @@ const tabs=[
   {id:'support',label:'🎫 Support',subs:['Tickets']},
   {id:'profile',label:'👤 Profile & Account',subs:['My Profile','Team','Plans & Credits','Email Branding','Invoices','Payments','Checkout Sessions']},
   {id:'comms',label:'📧 Communications',subs:['Webhooks']},
-  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Surfaces','Email Templates','Industry Sources','Site Config','Feedback']},
+  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Credit Packs','Surfaces','Email Templates','Industry Sources','Site Config','Feedback']},
 ];
 
 function sidebar(){
@@ -574,6 +574,7 @@ function content(){
     else if(s==='portfolio-companies')renderAdminPortfolio(c);
     else if(s==='plans')renderAdminPlans(c);
     else if(s==='plan-requests')renderPlanRequests(c);
+    else if(s==='credit-packs')renderAdminCreditPacks(c);
     else if(s==='surfaces')renderSurfaces(c);
     // kanban t_ws-mailtpl — the Add AND Edit field lists must carry every column the API writes.
     // They carried ['name','subject'] only, so: (a) a create sent no template_type, the handler

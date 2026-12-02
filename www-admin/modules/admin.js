@@ -1323,3 +1323,10 @@ function renderSiteConfig(c){
 /// The route answers `open_count` from the DATABASE over the whole queue, so the badge is the real
 /// backlog and a workspace's own ticket or a contact-page message both raise it. Read-only, admin
 /// only (a tenant token would be refused 403, and the tab is hidden from a tenant anyway).
+function renderAdminCreditPacks(c){
+  c.innerHTML='<div class="card"><h2 class="text-xl font-bold mb-4">Credit Packs</h2>'+
+    '<p class="text-xs text-gray-400 mb-4">The credit packs an account can request from its Credits screen: each one is its name, how many credits it grants, and the price shown. Deleting a pack retires it from sale (the row is kept).</p>'+
+    '<div id="cpdata"></div></div>';
+  const CP_FIELDS=['name','credits','price','is_active'];
+  renderCRUD(c.querySelector('#cpdata'),'credit-packs','Credit Pack',CP_FIELDS,{list:'/admin/credit-packages',create:'/admin/credit-packages',del:'/admin/credit-packages',ints:['credits']},CP_FIELDS);
+}
