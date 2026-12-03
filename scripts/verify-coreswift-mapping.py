@@ -76,11 +76,18 @@ def db_password(env):
 
 
 def pg(args, pw, input_bytes=None):
-    cmd = ["docker", "exec", "-e", f"PGPASSWORD={pw}"]
+    """Bounded postgres client inside the swift-postgres container (kanban t_6c93f4c9).
+
+    A probe must finish or die: `lock_timeout` fails a lock wait fast (an unbounded `dropdb` spun
+    for 4 days on 2026-12-03), `statement_timeout` caps the statement, and the subprocess timeout
+    caps the client itself.
+    """
+    cmd = ["docker", "exec", "-e", f"PGPASSWORD={pw}",
+           "-e", "PGOPTIONS=-c lock_timeout=15s -c statement_timeout=600s"]
     if input_bytes is not None:
         cmd.append("-i")
     cmd += [PGCONTAINER] + args
-    return subprocess.run(cmd, capture_output=True, text=True, input=input_bytes)
+    return subprocess.run(cmd, capture_output=True, text=True, input=input_bytes, timeout=900)
 
 
 def psql(db, sql, pw):

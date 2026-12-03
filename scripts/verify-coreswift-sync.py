@@ -47,12 +47,20 @@ def sh(cmd, **kw):
 
 
 def pg(args, pw, input_bytes=None):
-    """Run a postgres client INSIDE the swift-postgres container with the real password."""
-    cmd = ["docker", "exec", "-e", f"PGPASSWORD={pw}"]
+    """Run a postgres client INSIDE the swift-postgres container with the real password.
+
+    The session is BOUNDED (kanban t_6c93f4c9): a probe that creates or drops a database must
+    either finish or die. An unbounded `dropdb` waits on a lock forever and looks exactly like a
+    busy box — measured 2026-12-03, one spun for 4 days and pinned load at 19.6. `lock_timeout`
+    makes a lock wait fail fast; `statement_timeout` caps the statement; the subprocess timeout
+    caps the client itself, so no probe can outlive this script.
+    """
+    cmd = ["docker", "exec", "-e", f"PGPASSWORD={pw}",
+           "-e", "PGOPTIONS=-c lock_timeout=15s -c statement_timeout=600s"]
     if input_bytes is not None:
         cmd.append("-i")          # attach stdin so psql can read the dump
     cmd += [PGCONTAINER] + args
-    return subprocess.run(cmd, capture_output=True, text=True, input=input_bytes)
+    return subprocess.run(cmd, capture_output=True, text=True, input=input_bytes, timeout=900)
 
 
 def psql(db, sql, pw):
