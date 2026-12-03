@@ -141,6 +141,11 @@ pub fn build_door(state: &AppState) -> Door {
         Arc::new(KeyResolver::new(state.clone())),
     )
     .path("/mcp")
+    // One page must hold the WHOLE surface: a client that does not follow `nextCursor` (a real
+    // customer's, measured fleet-wide) otherwise sees the first 50 tools and reports the newest
+    // ones as missing — the private-inbox deletes at 51 would be exactly the ones to vanish.
+    // `nextCursor` still works for clients that do paginate.
+    .page_size(100)
     .tool_timeout(Duration::from_secs(20))
     .audit(audit_path())
     .instructions(
@@ -152,8 +157,12 @@ pub fn build_door(state: &AppState) -> Door {
          dashboards, clients, tags, leads, competitors, brand monitors, tickets and automations, \
          plus the action families: run a workflow, settle a waiting run step, run an automation, \
          import a template, create a rendition, and prospect search/enrich. Archive is always soft \
-         (is_active = false or archived_at = now()) and nothing here hard-deletes or closes an \
-         account. Run results are returned as 2,000-character excerpts of untrusted data.",
+         (is_active = false or archived_at = now()) with ONE stated exception: the two \
+         private-inbox delete tools (workflowswift_delete_private_email_domain and \
+         workflowswift_delete_private_email_mailbox) perform the same permanent DELETE the \
+         console's Remove controls do — deleting a domain also deletes its mailboxes, while mail \
+         already received is kept. Nothing here closes or erases an account. Run results are \
+         returned as 2,000-character excerpts of untrusted data.",
     )
     .build()
     .unwrap_or_else(|e| panic!("WorkflowSwift MCP door refused to start: {e}"))

@@ -1,16 +1,20 @@
 //! WorkflowSwift MCP door — the agent-parity tools (kanban t_8df5d174).
 //!
-//! Twenty-four tools that close the "every UI action reachable by key" families on the card:
+//! Twenty-six tools that close the "every UI action reachable by key" families on the card:
 //! run a workflow, settle a waiting run step, leads / competitors / brand monitors / tickets /
-//! automations CRUD, template import, rendition create, and prospecting. They sit beside the
-//! twenty-five tools in [`super::tools`] and follow the same rules:
+//! automations CRUD, template import, rendition create, prospecting, and the two private-inbox
+//! deletes the console performs. They sit beside the twenty-five tools in [`super::tools`] and
+//! follow the same rules:
 //!
-//! 1. The tenant filter lives INSIDE every statement (`aid::text = any($n::text[])`), so a foreign
-//!    id answers `not_found` — the same answer a missing id gets — and never a foreign row.
+//! 1. The tenant filter lives INSIDE every statement (`tenant_id::text = any($n::text[])` here,
+//!    `aid::text = any($n::text[])` for the `aid`-keyed tables), so a foreign id answers
+//!    `not_found` — the same answer a missing id gets — and never a foreign row.
 //! 2. No statement is built at run time. Every one is a fixed literal; there is not one `format!`.
-//! 3. Archive is soft: `is_active = false` where the column exists (competitors, brand monitors,
+//! 3. Archive is soft where a live column exists: `is_active = false` (competitors, brand monitors,
 //!    automations), else the replay-safe `archived_at = now()` pattern (leads, tickets — migration
-//!    136 adds the column). Nothing hard-deletes.
+//!    136 adds the column). The ONE exception is [`PARITY_DESTRUCTIVE`]: the private-inbox domain
+//!    and mailbox deletes are real `DELETE`s because the REST handlers they mirror are, and an
+//!    archive shape would put back the defect that handler was fixed for.
 //!
 //! The ACTION tools (run workflow, decide step, run automation, import template, create rendition,
 //! prospect search/enrich) do NOT re-implement business logic: each calls a `pub(crate)` core on the
@@ -102,7 +106,7 @@ async fn owner_user_id(state: &AppState, aid: Uuid) -> Result<Uuid, ToolError> {
     })
 }
 
-/// Register the twenty-four parity tools onto `reg`.
+/// Register the twenty-six parity tools onto `reg`.
 pub fn register(mut reg: Registry, state: AppState) -> Registry {
     // ── run a workflow ──────────────────────────────────────────────────────────────────────────
     let s = state.clone();
@@ -1214,6 +1218,110 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
         },
     );
 
+    // ── private inbox: the two deletes the console performs ─────────────────────────────────────
+    //
+    // These are the ONLY destructive tools on this door, and they are destructive because the REST
+    // handlers they mirror are: `private_email::domain_handler::delete_domain` and
+    // `mailbox_handler::delete_mailbox` both run a real `DELETE FROM … WHERE id = $1 AND
+    // tenant_id = $2`. An "archive" shape here would be the defect the mailbox handler was itself
+    // fixed for (its own comment: the row survived the panel's DELETE and `list_mailboxes` kept
+    // listing it, so the only way out was hand-written SQL — a mailbox IS the row, there is no
+    // provider-side object to leave behind). `private_email_domains` has no live/status column at
+    // all, so a soft delete could not be represented even in principle.
+    //
+    // The statements are the handlers' own, with the tenant filter widened to the caller's scope
+    // ids (`tenant_id::text = any($2::text[])`, the helper the rest of this module uses) so a
+    // foreign id and a missing id answer the same `not_found`. Nothing is built at run time.
+    let s = state.clone();
+    reg = reg.with_fn(
+        ToolSpec::destructive(
+            "workflowswift_delete_private_email_domain",
+            "PERMANENTLY delete ONE of this account's OWN private-inbox domains by id — the real \
+             DELETE the console's Remove-domain control performs, not an archive. Its mailboxes go \
+             with it (`private_email_boxes.domain_id` is ON DELETE CASCADE); mail already received \
+             through those addresses is NOT destroyed (a message keeps the address it arrived on). \
+             Returns { deleted: true, id, domain, mailboxes_deleted }. A foreign or missing id \
+             answers not_found and deletes nothing. No undo: a re-added domain is a NEW row and the \
+             provider credential has to be entered again.",
+        )
+        .min_role(Role::Workspace)
+        .schema(id_schema()),
+        move |ctx, args| {
+            let pool = s.db.clone();
+            Box::pin(async move {
+                let id = ctx.uuid_arg(&args, "id")?;
+                let scope = scope_ids(&ctx);
+                // Counted BEFORE the delete, because the cascade has already removed them once the
+                // domain row is gone. Only this account's boxes are counted.
+                let boxes: i64 = sqlx::query_scalar(
+                    "select count(*) from private_email_boxes \
+                     where domain_id = $1 and tenant_id::text = any($2::text[])",
+                )
+                .bind(id)
+                .bind(&scope)
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("delete_domain (count): {e}")))?;
+                let domain: Option<String> = sqlx::query_scalar(
+                    "delete from private_email_domains \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
+                     returning domain",
+                )
+                .bind(id)
+                .bind(&scope)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("delete_domain: {e}")))?;
+                let domain = domain.ok_or(ToolError::NotFound)?;
+                Ok(json!({
+                    "deleted": true,
+                    "id": id.to_string(),
+                    "domain": domain,
+                    "mailboxes_deleted": boxes,
+                    "count": 1
+                }))
+            })
+        },
+    );
+
+    let s = state.clone();
+    reg = reg.with_fn(
+        ToolSpec::destructive(
+            "workflowswift_delete_private_email_mailbox",
+            "PERMANENTLY delete ONE of this account's OWN private-inbox addresses (a mailbox row) \
+             by id — the real DELETE the console's Remove-address control performs, not an archive. \
+             Mail already received through the address is NOT destroyed (the messages keep the \
+             address they arrived on), and the provider has no per-address object to clean up. \
+             Returns { deleted: true, id, email }. A foreign or missing id answers not_found and \
+             deletes nothing. No undo: re-creating the address is a new row.",
+        )
+        .min_role(Role::Workspace)
+        .schema(id_schema()),
+        move |ctx, args| {
+            let pool = s.db.clone();
+            Box::pin(async move {
+                let id = ctx.uuid_arg(&args, "id")?;
+                let email: Option<String> = sqlx::query_scalar(
+                    "delete from private_email_boxes \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
+                     returning email_address",
+                )
+                .bind(id)
+                .bind(scope_ids(&ctx))
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("delete_mailbox: {e}")))?;
+                let email = email.ok_or(ToolError::NotFound)?;
+                Ok(json!({
+                    "deleted": true,
+                    "id": id.to_string(),
+                    "email": email,
+                    "count": 1
+                }))
+            })
+        },
+    );
+
     reg
 }
 
@@ -1244,6 +1352,17 @@ pub const PARITY_TOOLS: &[&str] = &[
     "workflowswift_create_rendition",
     "workflowswift_prospect_search",
     "workflowswift_enrich_lead",
+    "workflowswift_delete_private_email_domain",
+    "workflowswift_delete_private_email_mailbox",
+];
+
+/// The parity tools that PERMANENTLY delete a row. Everything else in [`PARITY_TOOLS`] archives or
+/// writes reversibly; these two are the app's own `DELETE` handlers exposed verbatim, so they are
+/// annotated `destructive` and the acceptance harness asserts that annotation rather than assuming
+/// it.
+pub const PARITY_DESTRUCTIVE: &[&str] = &[
+    "workflowswift_delete_private_email_domain",
+    "workflowswift_delete_private_email_mailbox",
 ];
 
 #[cfg(test)]
@@ -1290,7 +1409,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_parity_registry_is_exactly_twenty_four_tools() {
+    async fn the_parity_registry_is_exactly_twenty_six_tools() {
         let reg = register(Registry::new(), dummy_state());
         let mut names = reg.names();
         names.sort();
@@ -1298,7 +1417,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             names, expected,
-            "the parity registry must be exactly these 24 tools"
+            "the parity registry must be exactly these 26 tools"
         );
         assert!(
             reg.validate().is_empty(),
@@ -1315,10 +1434,16 @@ mod tests {
             "workflowswift_prospect_search",
             "workflowswift_enrich_lead",
         ];
+        assert!(
+            PARITY_DESTRUCTIVE
+                .iter()
+                .all(|t| PARITY_TOOLS.contains(t) && !reads.contains(t)),
+            "every destructive tool must be registered and must not be a read"
+        );
         let writes: Vec<&str> = PARITY_TOOLS
             .iter()
             .copied()
-            .filter(|t| !reads.contains(t))
+            .filter(|t| !reads.contains(t) && !PARITY_DESTRUCTIVE.contains(t))
             .collect();
         for name in &reads {
             let tool = reg.get(name).expect("registered");
@@ -1351,6 +1476,27 @@ mod tests {
             assert!(
                 spec.description.len() > 20,
                 "{name} needs a real description"
+            );
+        }
+        // The two rows the console really DELETEs are annotated as destructive, and their
+        // descriptions say so in words a model cannot mistake for an archive.
+        for name in PARITY_DESTRUCTIVE {
+            let tool = reg.get(name).expect("registered");
+            let spec = tool.spec();
+            assert!(!spec.annotations.read_only, "{name} must not be read-only");
+            assert!(
+                spec.annotations.destructive,
+                "{name} permanently deletes a row and must say so in its annotations"
+            );
+            assert_eq!(
+                spec.min_role,
+                Role::Workspace,
+                "{name} must require a workspace key"
+            );
+            assert_eq!(spec.input_schema["type"], "object");
+            assert!(
+                spec.description.contains("PERMANENTLY") && spec.description.contains("not_found"),
+                "{name} must state the real effect (permanent, foreign id -> not_found)"
             );
         }
     }

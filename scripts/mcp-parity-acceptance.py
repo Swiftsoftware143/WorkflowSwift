@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """WorkflowSwift MCP PARITY door — live acceptance (kanban t_8df5d174).
 
-Proves, against the RUNNING container, that the door went 25 -> 49 tools: the twenty-four
+Proves, against the RUNNING container, that the door went 25 -> 51 tools: the twenty-six
 agent-parity tools close the action/CRUD families the card names (run a workflow, settle a waiting
 run step, leads / competitors / brand monitors / tickets / automations, template import, rendition
-create, prospect search/enrich). Same contract as mcp-write-acceptance.py: soft archive, tenant
-scoping inside the SQL, foreign id -> not_found, platform-admin -> 403, audited with the key's
-label (never key bytes), REAL CEO key cycle, zero residue.
+create, prospect search/enrich, and the two private-inbox deletes the console performs). Same
+contract as mcp-write-acceptance.py: soft archive except the two tools whose REST handler really
+DELETEs, tenant scoping inside the SQL, foreign id -> not_found, platform-admin -> 403, audited with
+the key's label (never key bytes), REAL CEO key cycle, zero residue.
 
 Checks, in order:
-  1. tools/list for a WORKSPACE key is exactly 49; all 24 parity tools present; the 7 parity reads
-     readOnlyHint=true, the 17 parity writes readOnlyHint=false.
+  1. tools/list for a WORKSPACE key is exactly 51; all 26 parity tools present; the 7 parity reads
+     readOnlyHint=true, the 17 parity writes readOnlyHint=false, and the 2 destructive deletes
+     destructiveHint=true.
   2. tools/list for a READ-ONLY key is the 17 reads (10 original + 7 parity) — no write tool — and
      a direct write call answers forbidden.
   3. Per CRUD family: create -> read back -> update -> archive; the DB row shows the change
      (is_active=false, or archived_at IS NOT NULL for leads/tickets); foreign id -> not_found.
+  3b. Private-inbox deletes: a scratch domain + mailbox on the probe account are deleted through
+     the door (row gone from the DB; the domain's mailbox cascade gone with it), a SECOND
+     account's ids answer not_found and its rows survive.
   4. Action families: run_workflow leaves a workflow_instances row; decide_run_step settles a
      parked manual step; run_automation leaves an automation_runs row; import_template leaves a
      workflow_templates row + steps; create_rendition leaves an account_renditions row. Foreign
@@ -22,8 +27,8 @@ Checks, in order:
      their honest refusal (no provider key on a probe -> 'unavailable', never invented data).
   5. Platform-admin refusal: PUT /api/v1/admin/accounts/{id}/active with the API key answers 403.
   6. Audit: one JSON line per parity write, subject carries the key's label (#<key row id>), and
-     the update/archive/run args carry the entity id; ZERO key material in the log.
-  7. The REAL CEO key (vault workflowswift-mcp-giraudy) sees the 49 tools and performs one
+     the update/archive/run/decide/delete args carry the entity id; ZERO key material in the log.
+  7. The REAL CEO key (vault workflowswift-mcp-giraudy) sees the 51 tools and performs one
      create_lead -> archive_lead cycle, then the row is removed.
   8. Teardown: probe accounts (probe_harness='t_8df5d174') and every probe-named row are gone;
      residue reported = 0.
@@ -98,10 +103,19 @@ PARITY_WRITES = [
     "workflowswift_run_automation",
     "workflowswift_import_template",
     "workflowswift_create_rendition",
+    "workflowswift_delete_private_email_domain",
+    "workflowswift_delete_private_email_mailbox",
+]
+
+# The parity tools that PERMANENTLY delete a row: they mirror the app's own DELETE handlers
+# (private-email domain / mailbox), so they must carry destructiveHint=true.
+PARITY_DESTRUCTIVE = [
+    "workflowswift_delete_private_email_domain",
+    "workflowswift_delete_private_email_mailbox",
 ]
 
 ALL_READS = sorted(ORIGINAL_READS + PARITY_READS)
-TOTAL = 49
+TOTAL = 51
 
 # One CRUD family: its table, tools, name key, and how "archived" reads in the DB.
 CRUD = [
@@ -368,10 +382,10 @@ def main() -> int:
 
     before_audit = len(audit_lines())
 
-    # ── 1. the tool surface: 25 -> 49 ───────────────────────────────────────────────────────────
+    # ── 1. the tool surface: 25 -> 51 ───────────────────────────────────────────────────────────
     names = tool_names(owner_key)
-    check("tools/list = exactly 49 tools", len(names) == TOTAL, f"got {len(names)}")
-    check("all 24 parity tools present", all(t in names for t in PARITY_READS + PARITY_WRITES),
+    check("tools/list = exactly 51 tools", len(names) == TOTAL, f"got {len(names)}")
+    check("all 26 parity tools present", all(t in names for t in PARITY_READS + PARITY_WRITES),
           f"missing {[t for t in PARITY_READS + PARITY_WRITES if t not in names]}")
     check("all 10 original reads still present", all(r in names for r in ORIGINAL_READS))
     _, body = rpc(owner_key, "tools/list", ident=1)
@@ -385,6 +399,11 @@ def main() -> int:
           len(write_hints) == len(PARITY_WRITES) and not any(write_hints), f"{write_hints}")
     check("every parity read tool readOnlyHint=true",
           len(read_hints) == len(PARITY_READS) and all(read_hints))
+    destructive_hints = [by_name[d].get("annotations", {}).get("destructiveHint")
+                         for d in PARITY_DESTRUCTIVE if d in by_name]
+    check("the 2 private-inbox delete tools advertise destructiveHint=true",
+          len(destructive_hints) == len(PARITY_DESTRUCTIVE) and all(destructive_hints),
+          f"{destructive_hints}")
 
     # ── 2. read-only key: no write tools, direct call refused ──────────────────────────────────
     ro_names = tool_names(read_key)
@@ -462,6 +481,60 @@ def main() -> int:
         is_err, p = call(owner_key, tool, {"id": fid})
         check(f"{slug} foreign id -> not_found",
               is_err and p.get("error") == "not_found", f"{p}")
+
+    # ── 3b. private inbox: the two console deletes, proved against real rows ───────────────────
+    # The rows are minted directly (a provider credential is not needed to hold a row) on the probe
+    # account AND on the second account; the door may only ever delete its own.
+    inbox_ids: list[str] = []
+    owner_domain = scalar(
+        "INSERT INTO private_email_domains (tenant_id, domain, mailgun_api_key) "
+        f"VALUES ('{owner_aid}', '{MARKER}-{tag}-owner.invalid', 'probe') RETURNING id"
+    )
+    owner_box = scalar(
+        "INSERT INTO private_email_boxes (tenant_id, domain_id, local_part, email_address) "
+        f"VALUES ('{owner_aid}', '{owner_domain}', 'owner', 'owner@{MARKER}-{tag}-owner.invalid') "
+        "RETURNING id"
+    )
+    cascade_box = scalar(
+        "INSERT INTO private_email_boxes (tenant_id, domain_id, local_part, email_address) "
+        f"VALUES ('{owner_aid}', '{owner_domain}', 'cascade', "
+        f"'cascade@{MARKER}-{tag}-owner.invalid') RETURNING id"
+    )
+    second_domain = scalar(
+        "INSERT INTO private_email_domains (tenant_id, domain, mailgun_api_key) "
+        f"VALUES ('{second['aid']}', '{MARKER}-{tag}-second.invalid', 'probe') RETURNING id"
+    )
+    second_box = scalar(
+        "INSERT INTO private_email_boxes (tenant_id, domain_id, local_part, email_address) "
+        f"VALUES ('{second['aid']}', '{second_domain}', 'foreign', "
+        f"'foreign@{MARKER}-{tag}-second.invalid') RETURNING id"
+    )
+    inbox_ids += [owner_domain, owner_box, cascade_box]
+
+    is_err, p = call(owner_key, "workflowswift_delete_private_email_mailbox", {"id": owner_box})
+    check("delete_private_email_mailbox -> deleted", not is_err and p.get("deleted") is True, f"{p}")
+    check("delete_private_email_mailbox row gone from DB",
+          scalar(f"SELECT count(*) FROM private_email_boxes WHERE id = '{owner_box}'") == "0")
+
+    is_err, p = call(owner_key, "workflowswift_delete_private_email_domain", {"id": owner_domain})
+    check("delete_private_email_domain -> deleted", not is_err and p.get("deleted") is True, f"{p}")
+    check("delete_private_email_domain reports the cascaded mailbox count",
+          str(p.get("mailboxes_deleted")) == "1", f"{p}")
+    check("delete_private_email_domain row gone from DB",
+          scalar(f"SELECT count(*) FROM private_email_domains WHERE id = '{owner_domain}'") == "0")
+    check("the domain's remaining mailbox went with it (ON DELETE CASCADE)",
+          scalar(f"SELECT count(*) FROM private_email_boxes WHERE id = '{cascade_box}'") == "0")
+
+    is_err, p = call(owner_key, "workflowswift_delete_private_email_mailbox", {"id": second_box})
+    check("delete_private_email_mailbox foreign id -> not_found",
+          is_err and p.get("error") == "not_found", f"{p}")
+    check("foreign mailbox survives the refused delete",
+          scalar(f"SELECT count(*) FROM private_email_boxes WHERE id = '{second_box}'") == "1")
+    is_err, p = call(owner_key, "workflowswift_delete_private_email_domain", {"id": second_domain})
+    check("delete_private_email_domain foreign id -> not_found",
+          is_err and p.get("error") == "not_found", f"{p}")
+    check("foreign domain survives the refused delete",
+          scalar(f"SELECT count(*) FROM private_email_domains WHERE id = '{second_domain}'") == "1")
 
     # ── 4. action families ──────────────────────────────────────────────────────────────────────
     # run_workflow + decide_run_step, on a [data-card, manual] workflow that parks on the gate.
@@ -550,13 +623,14 @@ def main() -> int:
           f"owner lines={len(owner_ok)}")
     # update/archive/run/decide lines carry the entity id in args
     id_tools = ("workflowswift_update_", "workflowswift_archive_", "workflowswift_run_automation",
-                "workflowswift_decide_run_step")
+                "workflowswift_decide_run_step", "workflowswift_delete_")
     id_lines = [l for l in ok_writes if l.get("tool", "").startswith(id_tools)]
     id_ok = bool(id_lines) and all(
-        any(rid in (l.get("args") or "") for rid in list(owner_ids.values()) + [gate["instance_id"], gate["step_id"]])
+        any(rid in (l.get("args") or "") for rid in list(owner_ids.values()) + inbox_ids
+            + [gate["instance_id"], gate["step_id"]])
         for l in id_lines
     )
-    check("update/archive/run/decide audit args carry the entity id", id_ok, f"id lines={len(id_lines)}")
+    check("update/archive/run/decide/delete audit args carry the entity id", id_ok, f"id lines={len(id_lines)}")
     blob = json.dumps(lines)
     secrets_clean = not any(k in blob or k[:16] in blob for k in (owner_key, second_key, read_key))
     check("ZERO full key material in the audit", secrets_clean)
@@ -565,7 +639,7 @@ def main() -> int:
     try:
         ceo_key = get_ceo_key()
         ceo_names = tool_names(ceo_key)
-        check("CEO key sees all 49 tools", len(ceo_names) == TOTAL, f"got {len(ceo_names)}")
+        check("CEO key sees all 51 tools", len(ceo_names) == TOTAL, f"got {len(ceo_names)}")
         ceo_aid = scalar(f"SELECT aid FROM api_keys WHERE key_hash = '{sha256_hex(ceo_key)}'")
         ceo_name = f"{MARKER}-ceo-{secrets.token_hex(3)}"
         is_err, p = call(ceo_key, "workflowswift_create_lead", {"name": ceo_name})
