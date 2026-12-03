@@ -44,9 +44,76 @@ const connectedProviderSet = () => new Set((S.providerKeys || [])
   .filter(k => k && k.is_active !== false && (k.has_key === true || (k.api_key && k.api_key !== '(empty)')))
   .map(k => k.provider));
 
+// ── The provider catalogue, grouped by category (kanban t_03fab3ef) ──────────────────────────────
+// `GET /api/v1/provider-categories` (and its `/{category}` arm) list the same `available_providers`
+// table `/available-providers` reads, grouped by the category each row carries. They were served
+// with no control calling them at all. This panel is the caller: the chips are the categories the
+// server reports, opening one asks the server for THAT category's providers, and "Use" puts a
+// catalogue row into the key form above — so the catalogue and the form can never disagree.
+const PKC = { cats: null, tried: false, open: null, providers: null, busy: false };
+
+const loadProviderCats = async () => {
+  if (PKC.busy) return;
+  PKC.busy = true; renderApp();
+  try { const r = await API.get('/provider-categories'); PKC.cats = (r && r.categories) || {}; }
+  catch (e) { toast(e.message, 'err'); PKC.cats = {}; }
+  PKC.tried = true; PKC.busy = false; renderApp();
+};
+
+const openProviderCat = async (cat) => {
+  if (PKC.busy) return;
+  if (PKC.open === cat) { PKC.open = null; PKC.providers = null; return renderApp(); }
+  PKC.open = cat; PKC.providers = null; PKC.busy = true; renderApp();
+  try { const r = await API.get('/provider-categories/' + encodeURIComponent(cat)); PKC.providers = (r && r.providers) || []; }
+  catch (e) { toast(e.message, 'err'); PKC.providers = []; }
+  PKC.busy = false; renderApp();
+};
+
+const useProvider = (key) => {
+  S.pkDraft = Object.assign({}, S.pkDraft, { provider: key });
+  toast('Provider selected — paste its key above');
+  renderApp();
+};
+
+const ProviderCatalogue = () => {
+  const cats = PKC.cats || {};
+  const names = Object.keys(cats);
+  const slots = providerSlots();
+  const usable = (k) => slots.some(s => s.key === k);
+  return html`<div class="card" style="margin-bottom:18px" id="provider-catalogue">
+    <div class="flex items-start justify-between mb-3 flex-wrap gap-2">
+      <div><h2 class="text-sm font-bold text-gray-900">Provider catalogue</h2>
+        <p class="text-xs text-gray-500 mt-1">Every provider this platform accepts, grouped by the category the server reports. Open a category to see its providers, then use one in the key form.</p></div>
+      <button class="btn-outline text-xs" onClick=${() => { PKC.tried = false; loadProviderCats(); }} disabled=${PKC.busy}>${PKC.busy ? spinner() : 'Refresh'}</button>
+    </div>
+    ${!PKC.tried ? html`<div class="empty">Reading the catalogue…</div>`
+      : names.length === 0 ? html`<div class="empty">The catalogue answered no categories.</div>`
+      : html`<div class="flex gap-2 flex-wrap">
+          ${names.map(cat => html`<button key=${cat} class="btn-outline text-xs" aria-pressed=${PKC.open === cat ? 'true' : 'false'}
+            style=${PKC.open === cat ? 'border-color:#2563eb;color:#2563eb' : ''}
+            onClick=${() => openProviderCat(cat)}>${cat} (${(cats[cat] || []).length})</button>`)}
+        </div>`}
+    ${PKC.open ? html`<div style="margin-top:12px">
+      ${PKC.providers === null ? html`<div class="empty">Reading ${PKC.open}…</div>`
+        : PKC.providers.length === 0 ? html`<div class="empty">No providers in ${PKC.open}.</div>`
+        : html`<table class="table"><thead><tr><th>Provider</th><th>Name</th><th>Notes</th><th></th></tr></thead><tbody>
+            ${PKC.providers.map(p => html`<tr key=${p.key}>
+              <td class="font-semibold">${p.key}</td>
+              <td>${p.icon ? p.icon + ' ' : ''}${p.name || p.key}</td>
+              <td class="text-xs text-gray-600">${p.description || '—'}${p.requires_base_url ? ' · takes a custom endpoint' : ''}</td>
+              <td class="text-right">${usable(p.key)
+                ? html`<button class="btn-outline text-xs" onClick=${() => useProvider(p.key)}>Use</button>`
+                : html`<span class="text-xs text-gray-400">own screen</span>`}</td>
+            </tr>`)}
+          </tbody></table>`}
+    </div>` : null}
+  </div>`;
+};
+
 const ProviderKeysView = () => {
   if (!S.providerKeys && !S.loading) loadProviderKeys();
   if (!S.providersTried) loadAvailableProviders();
+  if (!PKC.tried) loadProviderCats();
   const list = S.providerKeys || [];
   const slots = providerSlots();
   const sel = (S.pkDraft && S.pkDraft.provider) || (slots[0] && slots[0].key) || PROVIDER_SLOTS[0][0];
@@ -81,6 +148,7 @@ const ProviderKeysView = () => {
         </div>
         <p class="text-xs text-gray-400 mt-2">Saving an existing provider replaces its value. An empty slot is fine — it is filled when the key arrives.</p>
       </div>
+      <${ProviderCatalogue} />
       ${list.length === 0
         ? html`<div class="empty">No provider keys stored yet.</div>`
         : html`<div class="card" style="padding:0;overflow:auto"><table class="table">
