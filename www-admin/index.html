@@ -167,7 +167,16 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f1f5f9;margin:0}
 <script defer src="/modules/profile.js"></script>
 <script defer src="/modules/admin.js"></script>
 <link rel="stylesheet" href="/tw.css">
-</head><body><script>
+</head><body>
+<!-- Fleet guide-path standard (kanban t_06354530, t_32a0f1f9) — this console's OWN admin guide,
+     served on this origin at /admin-guide.html. The markup lives HERE, in the shell bytes, so the
+     served admin index carries the door as BYTES (a grep for the entry point finds a real anchor with
+     a real href, not a comment) and no operator has to type the URL to reach the guide.
+     admin-shell.js detaches this node once at boot and re-appends it into the sidebar footer on every
+     render, so exactly ONE link is visible and it does not paint on the sign-in screen, which has no
+     sidebar. `hidden` is removed by the shell when it adopts the node. -->
+<div id="console-nav-footer" hidden><div class="px-4 mt-4"><a id="admin-guide-link" class="btn btn-ghost w-full" href="/admin-guide.html" style="text-decoration:none">📘 Admin Guide</a></div></div>
+<script>
 // Inline guide (fleet standard). Keyed by this console's own navigation keys (tab:sub);
 // renderApp() below re-points the guide after every render because this console rebuilds
 // document.body and switches views in JS with no path or hash change.

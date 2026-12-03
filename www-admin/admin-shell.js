@@ -2,6 +2,12 @@
 const API='/api/v1';
 
 let TOKEN=localStorage.getItem('ws_token')||'';
+// kanban t_32a0f1f9 — the Admin Guide footer markup lives in the served shell (index.html
+// #console-nav-footer) so the admin index carries the door as BYTES and not only as JS that a grep
+// cannot see. Detach it once at boot: it must never paint on the sign-in screen, and renderApp() wipes
+// document.body on every render, so this reference keeps the node alive and sidebar() re-appends it.
+const GUIDE_FOOTER_NODE=document.getElementById('console-nav-footer');
+if(GUIDE_FOOTER_NODE&&GUIDE_FOOTER_NODE.parentNode) GUIDE_FOOTER_NODE.parentNode.removeChild(GUIDE_FOOTER_NODE);
 // Active impersonation: {admin_token, tenant_id, user_name, expires_at}. While set, TOKEN is the
 // tenant-scoped 15-minute JWT POST /impersonate minted, so every panel call acts as that
 // tenant. Stop calls POST /stop-impersonation for real and restores the admin token.
@@ -454,11 +460,14 @@ function sidebar(){
       });
     }
   });
-  // kanban t_06354530 — the fleet guide standard: the console links its admin guide on its OWN
-  // origin, and it is reachable from the console nav rather than merely served. Literal markup (not
-  // h('a',{href:…})) on purpose: the served shell must CARRY `href="/admin-guide.html"` as bytes, so
-  // a grep for the entry point finds it.
-  nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-4"><a id="admin-guide-link" class="btn btn-ghost w-full" href="/admin-guide.html" style="text-decoration:none">📘 Admin Guide</a></div>');
+  // kanban t_06354530 / t_32a0f1f9 — the fleet guide standard: the console links its admin guide on
+  // its OWN origin, and it is reachable from the console nav rather than merely served. The markup is
+  // the node carried by the served shell (index.html #console-nav-footer), adopted here so the page
+  // bytes and the rendered nav are the SAME single link — index.html is what a grep for the entry
+  // point finds. The literal fallback keeps the link present if an older served index.html (one
+  // published before the node existed) is ever served against this shell.
+  if(GUIDE_FOOTER_NODE){ GUIDE_FOOTER_NODE.hidden=false; nav.appendChild(GUIDE_FOOTER_NODE); }
+  else nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-4"><a id="admin-guide-link" class="btn btn-ghost w-full" href="/admin-guide.html" style="text-decoration:none">📘 Admin Guide</a></div>');
   // Public Updates + Roadmap (kanban B209, t_2b4e36f9): one canonical URL fleet-wide. Literal
   // markup on purpose, so the served shell CARRIES the two hrefs as bytes for a grep to find.
   nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-2"><a class="btn btn-ghost w-full" href="https://swiftsoftware.net/updates" target="_blank" rel="noopener" style="text-decoration:none">📣 Updates</a></div>');
