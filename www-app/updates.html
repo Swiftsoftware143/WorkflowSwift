@@ -48,6 +48,16 @@
   <p class="sub">Every change below is live in your console. Newest first.</p>
 
   <div class="day">
+    <h2>4 December 2026</h2>
+    <ul>
+      <li><b>The Builder shows what each step costs.</b> Every step is tagged <b>Free</b> (Data Card, Condition, Notify, Delay, Fork, HTTP Request, Webhook &mdash; no AI call) or <b>AI call &middot; paid</b> (an AI Action on your own provider key), and the screen estimates the whole run: &ldquo;this run uses N AI calls; the rest are free&rdquo;.</li>
+      <li><b>The free decision comes first.</b> A new step starts on <b>Condition</b>, and the AI Action is grouped and labelled as the one that costs money. AI only where judgement is needed: a tag check is a Condition (free); judging whether a message sounds happy or angry is an AI Action (paid).</li>
+      <li><b>Runs report what they spent.</b> A run&rsquo;s history now opens with the AI calls it actually made, the tokens your provider reported, and how many deterministic steps ran with no AI call.</li>
+      <li><b>Bring your own key, no markup.</b> An AI Action runs on the key you connect under Provider Keys &mdash; your provider bills you at its own rate and we add no credit markup, so spending less is a choice you can make.</li>
+    </ul>
+  </div>
+
+  <div class="day">
     <h2>1 December 2026</h2>
     <ul>
       <li><b>Your leads now carry a CoreSwift column.</b> Every row on the Leads screen shows what happened when that person was sent to your CRM &mdash; Sent, Failed with CoreSwift&rsquo;s own reason beside it, or Skipped and why.</li>

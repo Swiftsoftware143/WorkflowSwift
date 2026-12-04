@@ -181,6 +181,53 @@ pub fn extract_content(provider: &AiProvider, body: &str) -> Option<String> {
     }
 }
 
+/// The token counts the PROVIDER reported for one call, when it reported any (kanban t_f16cf7ef).
+///
+/// This is measurement, never estimation: a body with no usage block yields `None`, and the run
+/// report says "token count not reported by the provider" rather than inventing a number. Three
+/// response shapes, three spellings:
+///   * OpenAI-compatible — `usage.prompt_tokens` / `usage.completion_tokens`
+///   * Anthropic        — `usage.input_tokens`  / `usage.output_tokens`
+///   * Gemini           — `usageMetadata.promptTokenCount` / `usageMetadata.candidatesTokenCount`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub prompt: u64,
+    pub completion: u64,
+}
+
+impl TokenUsage {
+    pub fn total(self) -> u64 {
+        self.prompt + self.completion
+    }
+}
+
+pub fn extract_usage(provider: &AiProvider, body: &str) -> Option<TokenUsage> {
+    let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
+    let (prompt, completion) = match provider.api {
+        ApiShape::OpenAiCompatible => {
+            let usage = parsed.get("usage")?;
+            (usage.get("prompt_tokens"), usage.get("completion_tokens"))
+        }
+        ApiShape::Anthropic => {
+            let usage = parsed.get("usage")?;
+            (usage.get("input_tokens"), usage.get("output_tokens"))
+        }
+        ApiShape::Gemini => {
+            let usage = parsed.get("usageMetadata")?;
+            (
+                usage.get("promptTokenCount"),
+                usage.get("candidatesTokenCount"),
+            )
+        }
+    };
+    let prompt = prompt.and_then(|v| v.as_u64()).unwrap_or(0);
+    let completion = completion.and_then(|v| v.as_u64()).unwrap_or(0);
+    if prompt == 0 && completion == 0 {
+        return None;
+    }
+    Some(TokenUsage { prompt, completion })
+}
+
 /// The request line + auth headers for a provider, as `(url, headers)`.
 fn build_request(
     provider: &AiProvider,

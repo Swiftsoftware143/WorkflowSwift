@@ -1,7 +1,11 @@
 "use strict";
+// ORDER IS A COST DECISION (kanban t_f16cf7ef): the deterministic step types come first, and the one
+// type that spends a paid AI call is offered LAST, in its own "uses your AI key" group, labelled with
+// that cost. A tenant reaching for a decision meets Condition before AI Action — the free path is the
+// default path, and the AI step names itself as the one that costs money.
 const STEP_TYPES = [
   { k:'data-card', label:'Data Card', hint:'Always step 1 — pulls the run\'s data from a named dashboard widget.' },
-  { k:'ai-action', label:'AI Action', hint:'Sends your prompt to the AI provider key you connected under Provider Keys (0 credits — it runs on YOUR key).' },
+  { k:'condition', label:'Condition', hint:'Decides with a rule you write — is this tag present, did the amount clear the limit? FREE: makes no AI call, every run.' },
   { k:'notify', label:'Notify', hint:'POSTs the run data to a webhook URL you own.' },
   { k:'delay', label:'Delay / Wait', hint:'Parks the instance until due; the execution worker advances it.' },
   { k:'fork', label:'Fork', hint:'Splits the run into parallel branches.' },
@@ -12,12 +16,17 @@ const STEP_TYPES = [
 // was retired for exactly that reason — no path in this app performs a research call.
 
 const STEP_TYPES_EXTRA = [
-  { k:'http-request', label:'HTTP Request', hint:'Calls your URL with the method you choose, inside this run.' },
-  { k:'action', label:'Action', hint:'The same outbound call, for API actions.' },
-  { k:'render_video', label:'Render Video', hint:'Calls your provider endpoint and logs the result under Renditions.' },
-  { k:'render_image', label:'Render Image', hint:'Calls your provider endpoint and logs the result under Renditions.' },
-  { k:'render_audio', label:'Render Audio', hint:'Calls your provider endpoint and logs the result under Renditions.' },
-  { k:'condition', label:'Condition' }, { k:'webhook', label:'Webhook' }, { k:'manual', label:'Manual / Approval' },
+  { k:'http-request', label:'HTTP Request', hint:'Calls your URL with the method you choose, inside this run. FREE: no AI call.' },
+  { k:'action', label:'Action', hint:'The same outbound call, for API actions. FREE: no AI call.' },
+  { k:'webhook', label:'Webhook', hint:'POSTs the run to a URL you own. FREE: no AI call.' },
+  { k:'manual', label:'Manual / Approval', hint:'Waits for a person to approve or reject. FREE: no AI call.' },
+  { k:'render_video', label:'Render Video', hint:'Calls your provider endpoint and logs the result under Renditions. FREE: no AI call.' },
+  { k:'render_image', label:'Render Image', hint:'Calls your provider endpoint and logs the result under Renditions. FREE: no AI call.' },
+  { k:'render_audio', label:'Render Audio', hint:'Calls your provider endpoint and logs the result under Renditions. FREE: no AI call.' },
+  // The ONLY paid step type. Labelled with its cost here because this list is what the tenant picks
+  // from: an AI Action sends a prompt to the provider key they connected, and that provider bills
+  // them for the call (BYOK — no credit markup from us). src/ai_llm.rs is the call it makes.
+  { k:'ai-action', label:'AI Action — paid AI call (your key)', hint:'One billable call on the provider key you connect under Provider Keys, at that provider\'s own price — no credit markup. Use it only where judgement is needed (tone, intent, a drafted reply); if a rule can decide it, use Condition instead.' },
 ];
 
 const ALL_STEP_TYPES = STEP_TYPES.concat(STEP_TYPES_EXTRA);
@@ -55,7 +64,11 @@ const loadNotifyMeta = async () => {
 
 const openStepModal = (wfId, step) => { loadWidgetCatalog(); loadNotifyMeta(); S.stepValidation = null;
   const c = cfgOf(step);
-  const base = { wfId, id: step ? step.id : null, type: step ? step.step_type : 'data-card', name: '', desc: '', widget_name: '', metric_key: '',
+  // FREE PATH FIRST, LITERALLY (kanban t_f16cf7ef): the first step must be a Data Card, but an
+  // appended step defaults to Condition — the free decision — instead of the paid AI Action. The
+  // tenant can still pick anything from the list; the default is the one that costs nothing.
+  const defaultType = (S.stepsWf === wfId && (S.steps || []).length) ? 'condition' : 'data-card';
+  const base = { wfId, id: step ? step.id : null, type: step ? step.step_type : defaultType, name: '', desc: '', widget_name: '', metric_key: '',
     prompt: '', url: '', method: 'GET', destination: 'csv', channel: 'webhook', recipient: '',
     recipient_scope: 'all_users', recipient_user_id: '', message: '', subject: '',
     duration_seconds: 60, branches: '', query: '', provider: '', endpoint: '' };
@@ -230,11 +243,12 @@ const StepModal = () => {
     <div class="mb-4"><label class="label">Step type${editing ? ' (locked after creation)' : ''}</label>
       ${editing ? html`<div class="input" style="background:var(--surface-ref)"><strong>${stepTypeLabel(d.type)}</strong> <span class="text-xs text-gray-500">${d.type}</span></div>`
         : html`<select class="input" aria-label="Step type" value=${d.type} onChange=${e=>set('type', e.target.value)}>
-            <optgroup label="Core step types">${STEP_TYPES.map(t => html`<option key=${t.k} value=${t.k}>${t.label}</option>`)}</optgroup>
-            <optgroup label="More">${STEP_TYPES_EXTRA.map(t => html`<option key=${t.k} value=${t.k}>${t.label}</option>`)}</optgroup>
+            <optgroup label="Deterministic — free (no AI call)">${STEP_TYPES.concat(STEP_TYPES_EXTRA).filter(t => !stepUsesAi(t.k)).map(t => html`<option key=${t.k} value=${t.k}>${t.label}</option>`)}</optgroup>
+            <optgroup label="Uses your AI key — one paid AI call">${STEP_TYPES.concat(STEP_TYPES_EXTRA).filter(t => stepUsesAi(t.k)).map(t => html`<option key=${t.k} value=${t.k}>${t.label}</option>`)}</optgroup>
           </select>`}
       ${stepTypeHint(d.type) ? html`<div class="text-xs text-gray-500 mt-1">${stepTypeHint(d.type)}</div>` : null}
     </div>
+    <${StepCostNotice} stepType=${d.type} />
     ${field('Name', 'name', 'Fetch leads')}
     ${field('Description', 'desc', 'What this step does')}
     ${cfgFields()}
@@ -286,6 +300,8 @@ const BuilderView = () => {
           <button class="btn-outline text-sm" onClick=${()=>setView('workflows')}>Back</button>
         </div>
       </header>
+      <${BuilderCostHelp} />
+      <${BuilderCostEstimate} steps=${steps} />
       ${v ? html`<div class="card mb-4" style="border-left:4px solid ${v.valid ? '#10b981' : '#ef4444'}">
         <div class="font-semibold mb-1">${v.valid ? '✓ Validation passed' : '✗ Validation failed'}</div>
         ${(v.errors || []).map((e, i) => html`<div class="text-sm text-red-600" key=${'e' + i}>• ${e}</div>`)}
@@ -293,11 +309,12 @@ const BuilderView = () => {
         ${!(v.errors || []).length && !(v.warnings || []).length ? html`<div class="text-sm text-gray-500">No errors or warnings.</div>` : null}
       </div>` : null}
       ${steps.length === 0 ? html`<div class="empty">No steps yet. Step 1 must be a Data Card — it is what pulls the run's data.</div>` : html`
-      <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>#</th><th>Type</th><th>Name</th><th>Config</th><th></th></tr></thead><tbody>
+      <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>#</th><th>Type</th><th>Name</th><th>Cost</th><th>Config</th><th></th></tr></thead><tbody>
         ${steps.map((s, i) => html`<tr key=${s.id}>
           <td class="font-semibold">${i + 1}</td>
           <td><span class="text-xs">${stepTypeLabel(s.step_type)}</span></td>
           <td class="font-semibold">${s.name}</td>
+          <td><${StepCostChip} stepType=${s.step_type} /></td>
           <td class="text-xs text-gray-600" style="max-width:320px;overflow:hidden;text-overflow:ellipsis">${stepSummary(s)}</td>
           <td class="text-right whitespace-nowrap">
             <button class="btn-outline text-xs" onClick=${()=>move(i, -1)} disabled=${i === 0} title="Move up">↑</button>

@@ -87,7 +87,7 @@ async function delRendition(id,cb){
 
 const STEP_TYPES = [
   { k:'data-card', label:'Data Card', hint:"Always step 1 — pulls the run's data from a named dashboard widget." },
-  { k:'ai-action', label:'AI Action', hint:'Sends your prompt to the AI provider key you connected under Provider Keys (0 credits — it runs on YOUR key).' },
+  { k:'ai-action', label:'AI Action', hint:'One billable call on the provider key the account connected — no credit markup from us. Use it only where judgement is needed; if a rule can decide it, the free Condition step does.' },
   { k:'notify', label:'Notify', hint:"Reaches your account's own people, or POSTs the run data to a webhook you own." },
   { k:'delay', label:'Delay / Wait', hint:'Parks the instance until due; the execution worker advances it.' },
   { k:'fork', label:'Fork', hint:'Splits the run into parallel branches.' },

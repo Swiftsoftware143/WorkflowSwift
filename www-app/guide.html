@@ -241,9 +241,10 @@
         Plumbers") from the widgets in your dashboard — nothing is hardcoded. The API refuses any other
         first step, and it refuses it on <strong>every</strong> door that decides the order: adding a step, moving a
         step, and a <strong>template</strong> (which installs as a workflow — see Templates below).</li>
-      <li><strong>Step types</strong>: Data Card, AI Action, Notify, Delay/Wait, Fork, HTTP Request, Action,
-        Render Video/Image/Audio, Condition, Webhook and Manual/Approval — and <strong>every one of them
-        executes</strong>. The API refuses any other step type (<code>POST /workflows/{id}/steps</code> answers <code>400</code>), so
+      <li><strong>Step types</strong>: Data Card, Condition, Notify, Delay/Wait, Fork, HTTP Request, Action, Webhook,
+        Manual/Approval and Render Video/Image/Audio &mdash; and <strong>every one of them
+        executes</strong>. Condition is the free decision type; AI Action is the only step type that spends a paid
+        AI call (see <strong>Spend AI only where judgement is needed</strong> below). The API refuses any other step type (<code>POST /workflows/{id}/steps</code> answers <code>400</code>), so
         a step that cannot run can no longer be created. <strong>Research is retired</strong> for that reason: no path
         in this app performs a research call.</li>
       <li><strong>Export is retired</strong> (2026-10-02): the destinations it advertised — CSV download, Resend,
@@ -274,7 +275,8 @@
         the provider — <strong>OpenAI, Anthropic, DeepSeek or Gemini</strong> — and write the prompt; connect that
         provider's key once under <strong>Provider Keys</strong>. The step sends your prompt straight to that provider
         and the run stores the provider's own reply as the step's output, together with the provider's HTTP
-        status. It costs <strong>0 credits</strong>: it runs on your key, never a platform one. The write path refuses a
+        status. It costs <strong>0 WorkflowSwift credits</strong>: it runs on your key, never a platform one &mdash; your
+        provider bills that call at its own rate (see the cost section below). The write path refuses a
         step whose provider is not one of those four, and refuses one that names none. With no key
         connected the step is <strong>skipped</strong> with that reason in the run history; a provider error (a rejected
         key, a rate limit) <strong>fails</strong> the step and shows the provider's status code. Nothing is ever
@@ -283,6 +285,31 @@
         (Deploy), the mirrored graph's AI Action step calls back into this app, so a run started from
         the n8n copy's own webhook performs the same AI Action — same provider, same prompt, same key.
         It used to be a pass-through in that copy: the mirrored step did nothing, silently.</li>
+      <li id="ai-cost"><strong>Spend AI only where judgement is needed</strong> (2026-12-04). An AI Action is the
+        <strong>only</strong> step type that spends a paid AI call. Every other type &mdash; Data Card, <strong>Condition</strong>,
+        Notify (webhook, email, SMS), Delay/Wait, Fork, HTTP Request, Action, Webhook and Manual/Approval &mdash; is
+        <strong>deterministic</strong> and makes no AI call at all. The Builder now says so on the screen, so the choice
+        is made with the cost in view:
+        <ul>
+          <li>Each step in the Builder's list carries a <strong>Cost</strong> tag: <strong>Free</strong> for a deterministic
+            step, <strong>AI call &middot; paid</strong> for an AI Action.</li>
+          <li>Above the list, <strong>&ldquo;What this run spends&rdquo;</strong> counts it for you: &ldquo;this run uses N AI
+            calls; the rest are free&rdquo; &mdash; or &ldquo;0 AI calls&rdquo; when the workflow is entirely rules.</li>
+          <li>When you add a step, the free decision is offered <strong>first</strong>: a new step starts on
+            <strong>Condition</strong>, and the AI Action sits in its own group labelled as the one that costs money.</li>
+          <li>After a run, open the run's <strong>Logs</strong> on the Instances screen. The top of the history,
+            <strong>&ldquo;What this run spent&rdquo;</strong>, reports the AI calls actually made, the tokens your provider
+            reported for them (or says plainly that it reported none), and how many deterministic steps ran with no
+            AI call &mdash; each of those is a paid call the deterministic path avoided.</li>
+        </ul>
+        <strong>The tag-check-vs-sentiment example.</strong> Checking whether a lead already carries the <strong>vip</strong>
+        tag is a <strong>Condition</strong>: one rule, free on every run. Judging whether that lead's message sounds
+        happy, angry or neutral is an <strong>AI Action</strong>: one paid call, and only where judgement is genuinely
+        needed. If a rule can decide it, it is a Condition &mdash; that is the whole rule.
+        <strong>Your key, no markup (BYOK).</strong> An AI Action runs on the provider key <em>you</em> connect under
+        <strong>Provider Keys</strong>. Your provider bills you at its own rate for that call and we add <strong>no credit
+        markup</strong>, so spending less is a choice you can make rather than a margin we lose. Nothing runs on a
+        platform key, and a workflow built only from deterministic steps costs nothing at all to run.</li>
       <li><strong>Notify</strong>: a step can post to a <strong>webhook</strong>, send <strong>email</strong>, or send <strong>sms</strong> — set it up for
         either, both, or just the webhook. What each channel does:</li>
       <li><strong>Webhook</strong> POSTs <code>{message, data}</code> to the URL you put in the step's Recipient field, so the

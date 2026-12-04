@@ -247,7 +247,7 @@ fn ai_action_step_result(
             } else {
                 None
             };
-            match content {
+            let mut result = match content {
                 Some(text) => json!({
                     "step": step,
                     "type": "ai-action",
@@ -277,7 +277,20 @@ fn ai_action_step_result(
                     "model": model,
                     "response": truncate_for_log(&body, 500),
                 }),
+            };
+            // Token usage is a MEASUREMENT of what the provider billed, so it rides on every answer
+            // that carries it — a failed call included — never a number we computed ourselves. A body
+            // with no usage block leaves the field absent, and the run report says so.
+            if let Some(p) = crate::ai_llm::provider_by_key(provider) {
+                if let Some(usage) = crate::ai_llm::extract_usage(p, &body) {
+                    result["tokens"] = json!({
+                        "prompt": usage.prompt,
+                        "completion": usage.completion,
+                        "total": usage.total(),
+                    });
+                }
             }
+            result
         }
         Err(e) => json!({
             "step": step,
@@ -2519,11 +2532,18 @@ mod tests {
     /// its own picker (a template is authored WITH its steps, because `POST /templates` requires
     /// them), and that picker is written in the same shape (`STEP_TYPES` / `STEP_TYPES_EXTRA`, keys
     /// as `k:'…'`) precisely so this one rule covers it too.
+    ///
+    /// The pickers moved out of the shells into modules (www-app/js/builder.js,
+    /// www-admin/modules/workflows.js), so the test reads the file that CARRIES the arrays. It used
+    /// to read index.html, where they no longer exist, and panicked before asserting anything.
     #[test]
     fn the_console_picker_offers_only_executable_step_types() {
         for (name, spa) in [
-            ("www-app", include_str!("../www-app/index.html")),
-            ("www-admin", include_str!("../www-admin/index.html")),
+            ("www-app", include_str!("../www-app/js/builder.js")),
+            (
+                "www-admin",
+                include_str!("../www-admin/modules/workflows.js"),
+            ),
         ] {
             let mut offered: Vec<String> = Vec::new();
             for decl in ["const STEP_TYPES = [", "const STEP_TYPES_EXTRA = ["] {

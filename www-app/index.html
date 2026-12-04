@@ -232,10 +232,10 @@ window.appGuidePages = {
   dashboard:     { title: "Dashboard", desc: "Your workspace at a glance \u2014 workflows, leads and activity in one place.", actions: ["Scan recent activity", "Jump into a workflow"] },
   inbox:         { title: "Inbox", desc: "Your own addresses on your own domain and the newest mail that reached them. The Recent mail list has a search box that reads the subject, the sender and the opening text of every message; reading and answering happens in the mail client at inbox.workflowswift.com, which is the same account.", actions: ["Add your domain and press Show records", "Press Check again once the records are in DNS", "Create an address and mail to it", "Type in Search subject, sender or text to narrow the recent mail", "Open the mail client to read and answer"] },
   workflows:     { title: "Workflows", desc: "The automations you have built. Each one is a multi-step flow that takes a lead from first contact to a result.", actions: ["Create a workflow", "Open one to edit it"] },
-  builder:       { title: "Builder", desc: "Where you put a workflow together step by step \u2014 add steps, choose what each one does, and connect them.", actions: ["Add a step", "Edit a step's settings", "Save and run"] },
+  builder:       { title: "Builder", desc: "It also shows what each step costs. Deterministic steps (Data Card, Condition, Notify, Delay, Fork, HTTP Request, Webhook) are tagged Free because they make no AI call; only an AI Action is tagged AI call \u00b7 paid \u2014 one billable call on the provider key you connected under Provider Keys, with no credit markup from us. The rule is AI only where judgement is needed: checking whether a lead carries the vip tag is a Condition (free), judging whether their message sounds happy, angry or neutral is an AI Action (paid). A new step starts as a Condition, and the estimate above the list says how many AI calls the run makes and how many steps are free. Where you put a workflow together step by step \u2014 add steps, choose what each one does, and connect them.", actions: ["Add a step — it starts on the free Condition type; AI Action is the one labelled with its cost", "Read each step's Free or AI call · paid tag in the Cost column", "Check “What this run spends” before running", "Edit a step's settings", "Save and run"] },
   templates:     { title: "Templates", desc: "Ready-made workflow blueprints you can start from instead of building from nothing.", actions: ["Preview a template", "Use it as the start of a new workflow"] },
   renditions:    { title: "Renditions", desc: "The generated media versions of a workflow's output \u2014 the finished files it produces.", actions: ["Open a rendition", "Check what has finished"] },
-  instances:     { title: "Instances", desc: "Individual runs of a workflow \u2014 one per lead going through it. This is the history of what actually ran.", actions: ["See which runs succeeded", "Open a run to see its steps"] },
+  instances:     { title: "Instances", desc: "A run's history opens with what that run spent — the AI calls it made, the tokens the provider reported (or a plain note that it reported none), and how many deterministic steps ran with no AI call at all — followed by one row per step, each tagged Free or AI call · paid. Individual runs of a workflow \u2014 one per lead going through it. This is the history of what actually ran.", actions: ["See which runs succeeded", "Open a run to see its steps", "Read “What this run spent” at the top of a run's history", "Check which steps were Free and which made a paid AI call"] },
   automations:   { title: "Automations", desc: "What starts a workflow on its own \u2014 a schedule, a new lead, or an event.", actions: ["Add an automation", "Pause one"] },
   leads:         { title: "Leads", desc: "The people your workflows have captured, with where each one is in the process. The CoreSwift column shows what happened when that lead was sent to your CRM — Sent, Failed with CoreSwift's own reason beside it, or Skipped and why; a dash means no attempt was made because lead sync was off when the lead arrived.", actions: ["Search your leads", "Open a lead's history", "Read the CoreSwift column to see whether a lead reached your CRM", "Check the Integrations screen if a delivery keeps failing"] },
   prospecting:   { title: "Prospecting", desc: "Find new prospects that match who you want to reach, then start a workflow on them.", actions: ["Run a search", "Save the results"] },
@@ -254,11 +254,12 @@ window.appGuidePages = {
 <script src="/vendor/preact.global.js"></script>
 <script src="/vendor/htm.global.js"></script>
 <script defer src="/js/core.min.js"></script>
+<script defer src="/js/step-costs.min.js?v=20261204a"></script>
 <script defer src="/js/pick.min.js"></script>
 <script defer src="/js/dashboard.min.js"></script>
 <script defer src="/js/workflows.min.js"></script>
 <script defer src="/js/templates.min.js"></script>
-<script defer src="/js/instances.min.js"></script>
+<script defer src="/js/instances.min.js?v=20261204a"></script>
 <script defer src="/js/automations.min.js"></script>
 <script defer src="/js/prospecting.min.js"></script>
 <script defer src="/js/prospecting-results.min.js"></script>
@@ -276,7 +277,7 @@ window.appGuidePages = {
 <script defer src="/js/mcp.min.js"></script>
 <script defer src="/js/team.min.js"></script>
 <script defer src="/js/profile.min.js"></script>
-<script defer src="/js/builder.min.js"></script>
+<script defer src="/js/builder.min.js?v=20261204a"></script>
 <script defer src="/js/renditions.min.js"></script>
 <script defer src="/js/workspaces.min.js"></script>
 <script defer src="/js/inbox.min.js"></script>
