@@ -421,4 +421,64 @@ mod tests {
         let b = body_for(gemini, "gemini-2.0-flash", "summarise this");
         assert_eq!(b["contents"][0]["parts"][0]["text"], "summarise this");
     }
+
+    // The measurement half of the AI-cost panel (kanban t_f16cf7ef): a run report may only show a
+    // token count the PROVIDER reported. Three response shapes, three spellings, and NO invented
+    // number when the body carries no usage block.
+    #[test]
+    fn token_usage_is_read_from_each_provider_shape_and_never_invented() {
+        let openai = provider_by_key("openai").unwrap();
+        let u = extract_usage(
+            openai,
+            r#"{"choices":[{"message":{"content":"hi"}}],"usage":{"prompt_tokens":900,"completion_tokens":334,"total_tokens":1234}}"#,
+        )
+        .expect("an OpenAI-compatible usage block is reported");
+        assert_eq!((u.prompt, u.completion, u.total()), (900, 334, 1234));
+
+        // DeepSeek serves the same shape (it is the same ApiShape arm), so it must read the same keys.
+        let deepseek = provider_by_key("deepseek").unwrap();
+        assert_eq!(
+            extract_usage(
+                deepseek,
+                r#"{"usage":{"prompt_tokens":11,"completion_tokens":7}}"#
+            ),
+            Some(TokenUsage {
+                prompt: 11,
+                completion: 7
+            })
+        );
+
+        let anthropic = provider_by_key("anthropic").unwrap();
+        let u = extract_usage(
+            anthropic,
+            r#"{"content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":12,"output_tokens":30}}"#,
+        )
+        .expect("an Anthropic usage block is reported");
+        assert_eq!((u.prompt, u.completion, u.total()), (12, 30, 42));
+
+        let gemini = provider_by_key("gemini").unwrap();
+        let u = extract_usage(
+            gemini,
+            r#"{"candidates":[{"content":{"parts":[{"text":"hi"}]}}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":5,"totalTokenCount":12}}"#,
+        )
+        .expect("a Gemini usageMetadata block is reported");
+        assert_eq!((u.prompt, u.completion, u.total()), (7, 5, 12));
+
+        // NOT REPORTED is an answer too: no usage block, an error body, a zero usage block and a
+        // non-JSON body must all yield None rather than a fabricated count.
+        assert!(
+            extract_usage(openai, r#"{"choices":[{"message":{"content":"hi"}}]}"#).is_none(),
+            "a body with no usage block must report nothing"
+        );
+        assert!(extract_usage(openai, r#"{"error":{"message":"bad key"}}"#).is_none());
+        assert!(
+            extract_usage(
+                openai,
+                r#"{"usage":{"prompt_tokens":0,"completion_tokens":0}}"#
+            )
+            .is_none(),
+            "a zeroed usage block is not a measurement"
+        );
+        assert!(extract_usage(anthropic, "not json").is_none());
+    }
 }
