@@ -32,7 +32,6 @@ html[data-theme="light"] .features,html[data-theme="light"] .cta,html[data-theme
 html[data-theme="light"] .hero-bg{opacity:.12}
 html[data-theme="light"] .hero p{color:#4b5563}
 html[data-theme="light"] .suite{background:#eef2ff;border-bottom-color:#dde1ea}
-html[data-theme="light"] .suite-links a{color:#4b5563}
 html[data-theme="light"] .cta a{color:#4f46e5}
 html[data-theme="light"] .price .amt{color:#16181d}
 html[data-theme="light"] .price .per{color:#6b7280}
@@ -162,14 +161,41 @@ nav .container{display:flex;align-items:center;justify-content:space-between}
 footer{padding:40px 0;border-top:1px solid rgba(255,255,255,0.06);text-align:center;color:rgba(255,255,255,0.72);font-size:0.85rem}
 footer a{color:rgba(255,255,255,0.82)}
 footer a:hover{color:#DC2626}
+
+/* The marketing page is now a fixed light surface, so the day/night toggle would be a control that
+   changes nothing - hide it rather than ship a dead control (David's no-cosmetic rule). */
+#wsThemeToggle{display:none!important}
+#cookie-banner button{background:#dc2626;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:650;cursor:pointer}
+#cookie-banner button+button{background:#fff;color:#0f172a;border:1px solid #e2e8f0}
+/* ===== 2026-12-05 light family overlay (copy untouched) ===== */
+html{color-scheme:light}
+body{background:#ffffff!important;color:#0f172a!important;font-family:system-ui,-apple-system,"Segoe UI",Inter,sans-serif;
+  line-height:1.65;font-size:16.5px}
+.hero{background:radial-gradient(1000px 420px at 78% -12%,rgba(220,38,38,.08),transparent 62%),#fff!important;min-height:auto;padding:96px 0 72px}
+.hero-bg{opacity:.25!important}
+h1{color:#0f172a!important;font-size:clamp(2.3rem,4.6vw,3.5rem)!important;letter-spacing:-.03em!important;line-height:1.06!important}
+h2{color:#0f172a!important;letter-spacing:-.028em}
+h3{color:#0f172a!important}
+p,.subtitle{color:#475569!important}
+.feature-card{background:#fff!important;border:1px solid #e2e8f0!important;border-radius:16px!important;padding:26px!important;
+  box-shadow:0 1px 2px rgba(15,23,42,.04);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.feature-card:hover{transform:translateY(-2px);border-color:#cbd5e1!important;box-shadow:0 18px 40px -28px rgba(15,23,42,.4)}
+.icon{background:#fef2f2!important;border:1px solid #fee2e2!important;border-radius:12px;width:42px;height:42px;
+  display:grid;place-items:center;font-size:19px;margin-bottom:14px}
+.btn-primary{border-radius:10px!important;box-shadow:0 10px 24px -12px rgba(220,38,38,.5);transition:transform .16s ease,box-shadow .16s ease}
+.btn-primary:hover{transform:translateY(-1px)}
+.btn-outline{border:1px solid #e2e8f0!important;color:#0f172a!important;border-radius:10px!important;background:#fff!important}
+.btn-outline:hover{border-color:#0f172a!important}
+.container{max-width:1120px}
+nav{background:rgba(255,255,255,.9)!important;backdrop-filter:blur(10px);border-bottom:1px solid #e2e8f0}
+.logo,.nav-links a{color:#0f172a!important}
+.nav-links a:hover{color:#dc2626!important}
+.hero-badge{background:rgba(220,38,38,.07)!important;border:1px solid rgba(220,38,38,.18)!important;color:#dc2626!important;
+  border-radius:999px!important;font-weight:700;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+a:focus-visible,button:focus-visible{outline:2px solid #dc2626;outline-offset:3px;border-radius:6px}
 </style>
 </head>
 <body>
-<style>.suite{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 24px;background:#0f172a;border-bottom:1px solid #1e293b}.suite-brand{font-weight:800;color:#38bdf8;text-decoration:none;font-size:14px;margin-right:4px;white-space:nowrap}.suite-links{display:flex;flex-wrap:wrap;gap:6px 16px}.suite-links a{color:#cbd5e1;text-decoration:none;font-size:13px;white-space:nowrap}.suite-links a:hover{color:#38bdf8}</style>
-<nav class="suite" aria-label="Our Suite">
-  <a class="suite-brand" href="https://swiftsoftware.net">SwiftSoftware</a>
-  <div class="suite-links"><a href="https://coreswiftcrm.com">CoreSwift</a><a href="https://funnelswift.net">FunnelSwift</a><a href="https://incentiveswift.com">IncentiveSwift</a><a href="https://workflowswift.com">WorkflowSwift</a><a href="https://adaswift.com">ADASwift</a><a href="https://missedcallrespondr.com">MissedCall Respondr</a></div>
-</nav>
 
 <nav>
 <div class="container">
@@ -373,7 +399,7 @@ footer a:hover{color:#DC2626}
      t_d4a63841): the fixed bar's own height is the band it can cover, so 16px/13px/1.5 gave a 98px
      bar at 800x600 and a 162px one at 390 wide (measured). Measured after: 79px at 800x600, 139px at
      390 — the hero CTA keeps 77px / 22px of clearance instead of 58px / touching.-->
-<div id="cookie-banner" style="position:fixed;bottom:0;left:0;right:0;background:#0f172a;color:#e2e8f0;z-index:99999;padding:10px 24px;font-family:system-ui,sans-serif;font-size:13px;box-shadow:0 -4px 20px rgba(0,0,0,.4);display:none">
+<div id="cookie-banner" style="position:fixed;bottom:0;left:0;right:0;background:#ffffff;color:#0f172a;z-index:99999;padding:12px 24px;font-family:system-ui,sans-serif;font-size:13.5px;border-top:1px solid #e2e8f0;box-shadow:0 -8px 24px rgba(15,23,42,.08)px rgba(0,0,0,.4);display:none">
   <div style="max-width:1100px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
     <div style="flex:1;min-width:250px">
       <strong style="font-size:13px">🍪 Cookie Consent</strong>
