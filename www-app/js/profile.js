@@ -17,7 +17,7 @@ const PICTURE_TOO_BIG = 'That file is too large to upload. The maximum size is 2
 // with what Save would store.
 
 const wfBrandEffColor = (c) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(c || '').trim())
-  ? String(c).trim() : '#4f46e5';
+  ? String(c).trim() : '#2563eb';
 
 function syncBrandPreview() {
   const wrap = document.getElementById('brand-bp-header');
@@ -431,7 +431,7 @@ const ProfileView = () => {
         </div>
         <div class="space-y-4">
           <div><label class="label">Brand display name</label><input class="input" aria-label="Brand display name" id="branding-name" value=${bd.name} onInput=${e=>{ bd.name=e.target.value; syncBrandPreview(); }} placeholder="e.g. Giraudy Capital" /></div>
-          <div><label class="label">Brand colour</label><input class="input" aria-label="Brand colour" id="branding-color" value=${bd.color} onInput=${e=>{ bd.color=e.target.value; syncBrandPreview(); }} placeholder="#4f46e5" /></div>
+          <div><label class="label">Brand colour</label><input class="input" aria-label="Brand colour" id="branding-color" value=${bd.color} onInput=${e=>{ bd.color=e.target.value; syncBrandPreview(); }} placeholder="#2563eb" /></div>
           <button class="btn text-sm" id="branding-save" onClick=${saveBranding} disabled=${S.loading}>Save branding</button>
         </div>
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb">
@@ -444,7 +444,7 @@ const ProfileView = () => {
                   : html`<img id="brand-bp-logo" alt=${bd.name || ''} style="max-height:56px;max-width:240px;display:none" />`}
                 <div id="brand-bp-name" style="font:700 20px/1.3 -apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:var(--ink)">${bd.name || ''}</div>
               </div>
-              <div id="brand-bp-rule" style="border-top:3px solid #4f46e5;margin:0 0 14px"></div>
+              <div id="brand-bp-rule" style="border-top:3px solid #2563eb;margin:0 0 14px"></div>
             </div>
             <div id="brand-bp-blank" class="text-xs text-gray-500" style=${(bd.logoUrl || bd.name) ? 'display:none' : 'display:block'}>Nothing is set yet, so mail keeps WorkflowSwift's own header.</div>
             <div style="font-size:13.5px;color:var(--ink);line-height:1.5">Hi Alex &mdash; this is a sample of the message body. Only the header above comes from your branding.</div>

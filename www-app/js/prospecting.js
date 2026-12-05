@@ -97,7 +97,7 @@ const saveHexomaticKey = async () => {
 
 const runSearch = async () => {
   const industry=document.getElementById('industryInput').value; const city=document.getElementById('cityInput').value; const state=document.getElementById('stateInput').value;
-  if(!industry || !city || !state){ toast('Industry, city and state are required','err'); return; }
+  if(!industry || !city || !state){ toast('Industry, city and state are required.','err'); return; }
   S.loading=true; renderApp();
   // POST /prospecting/search requires `query` (a 422 "query is required" otherwise — the three
   // form fields used to be sent as industry/city/state, so the search NEVER returned results and
@@ -143,7 +143,7 @@ const ProspectModal = () => {
   }
   const save = async () => {
     const industry = String(f.industry || '').trim(), city = String(f.city || '').trim(), state = String(f.state || '').trim();
-    if (!industry || !city || !state) return toast('Industry, city and state are required', 'err');
+    if (!industry || !city || !state) return toast('Industry, city and state are required.', 'err');
     S.loading = true; renderApp();
     try {
       await API.createProspectSearch({ industry, city, state });

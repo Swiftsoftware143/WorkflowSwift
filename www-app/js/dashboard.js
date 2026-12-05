@@ -23,6 +23,19 @@ const tabLabel = (t) => {
 };
 // GET /dashboard/timeline was served but uncalled — the account's own activity feed.
 
+// A dashboard tab is a promise that a screen exists. These pills used to answer `toast('Tab: …')`
+// and nothing else, so pressing Brand Monitor / Competitor Watch / Prospecting left the customer on
+// the dashboard (kanban t_1db9fd22). Each configured `tab_type` now opens the screen that does that
+// job; a tab with no screen says so instead of pretending to navigate.
+const DASH_TAB_VIEWS = { brand_monitor: 'brand-monitor', competitor_watch: 'competitors', prospecting: 'prospecting' };
+
+const openDashboardTab = (t) => {
+  const type = (t && typeof t === 'object') ? String(t.tab_type || '') : '';
+  const view = DASH_TAB_VIEWS[type];
+  if (view) return setView(view);
+  toast('\u201c' + tabLabel(t) + '\u201d is a saved dashboard tab, but no screen is built for it yet.');
+};
+
 const loadTimeline = async () => { try { const r = await API.getTimeline(); S.timeline = r.timeline || r.items || []; } catch(e){ S.timeline=[]; } renderApp(); };
 // GET /dashboard/workspace -- the "running now" tile (kanban t_b2f20b5b). Silent on failure:
 // the tile is hidden rather than showing a false 0, so a broken call cannot lie on the dashboard.
@@ -131,7 +144,7 @@ const DashboardView = () => {
       <div class="topbar">
         <div><div class="dash-title">${dashTitle()}</div><p class="text-sm text-gray-500 mt-1">${kpiSubtitle()}</p></div>
         <div class="flex items-center gap-2">
-          ${(S.dashboardTabs||[]).length ? html`<div class="tb-tabs">${S.dashboardTabs.map(t=>html`<button class="tb-tab" aria-label=${tabLabel(t)} title=${tabLabel(t)} onClick=${()=>toast('Tab: '+tabLabel(t))}>${tabLabel(t)}</button>`)}</div>` : ''}
+          ${(S.dashboardTabs||[]).length ? html`<div class="tb-tabs">${S.dashboardTabs.map(t=>html`<button class="tb-tab" aria-label=${tabLabel(t)} title=${tabLabel(t)} onClick=${()=>openDashboardTab(t)}>${tabLabel(t)}</button>`)}</div>` : ''}
           <button class="ind-switch" onClick=${openIndustryPicker}>🏷 ${currentIndustryName()} ▾</button>
           <button class="btn-outline text-sm" onClick=${seedSampleData} disabled=${S.loading} title="Push sample KPI values to populate widgets">⚡ Sample data</button>
           <button class="btn-outline text-sm" onClick=${()=>{S.widgets=null;loadWidgets(slug);}} disabled=${S.loading}>${S.loading?'Loading…':'Refresh'}</button>

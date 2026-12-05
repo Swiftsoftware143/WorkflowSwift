@@ -54,9 +54,9 @@ const ApiKeysView = () => {
         <p class="text-xs text-gray-500 mt-2">Only a hash is used to authenticate. A key minted before the sealed copy existed carries no <b>View</b> button — <b>Regenerate</b> replaces it with one you can read back.</p>
       </div>
       <div class="card">
-        <h3 class="font-semibold text-gray-800 mb-1">Integration keys — webhook secrets and embeds</h3>
+        <div class="flex items-start justify-between gap-3 flex-wrap mb-1"><h3 class="font-semibold text-gray-800">Integration keys — webhook secrets and embeds</h3><button class="btn-outline text-sm" onClick=${openUserKeyModal}>+ New Integration Key</button></div>
         <p class="text-sm text-gray-500 mb-3">The secrets this workspace hands to webhooks and embedded widgets. They are records: nothing accepts them as a sign-in to the API — the keys above are what a call authenticates with.</p>
-        ${ulist.length === 0 ? html`<div class="empty">No integration keys yet.</div>` : html`
+        ${ulist.length === 0 ? html`<div class="empty">No integration keys yet. Press \u201c+ New Integration Key\u201d to issue one for a webhook or embed; the API keys above are what signs a call in.</div>` : html`
         <div style="overflow:auto"><table class="table"><thead><tr><th>Kind</th><th>Label</th><th>Prefix</th><th>Status</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>
           ${ulist.map(k => html`<tr key=${k.id}><td class="font-semibold">${USER_KEY_KINDS[k.key_type] || k.key_type || '—'}</td><td>${k.label || '—'}</td><td style="font-family:ui-monospace,monospace;font-size:12px;color:var(--muted)">${maskKey(k)}</td><td>${statusBadge(k.is_active?'active':'paused')}</td><td>${fmtDate(k.created_at)}</td><td>${k.last_used_at ? fmtDate(k.last_used_at) : 'never'}</td><td class="text-right"><button class="btn-outline text-xs" onClick=${()=>copyKeySecret(k.id,'user')}>Copy</button> <button class="btn-outline text-xs" onClick=${()=>viewUserKey(k.id)}>View</button> <button class="btn-outline text-xs" onClick=${()=>regenUserKey(k.id)}>Regenerate</button> <button class="btn-red text-xs" onClick=${()=>revokeUserKey(k.id)}>Revoke</button></td></tr>`)}
         </tbody></table></div>`}
@@ -135,6 +135,39 @@ const copyApiKey = async () => { const t = S.newApiKey || ''; try { await naviga
 // (plan §6.4): the MCP page shows View + Copy only.
 
 const openApiKeyModal = () => { S.formSeeded=false; S.modal='apikey'; S.modalErr=null; renderApp(); };
+
+// POST /user-keys/generate was served with no caller (endpoint-ui-census): the screen listed
+// integration keys but had no way to make one. The door is this modal, and the key it returns
+// lands in the SAME "Your new key" banner the API-key door uses, so both read back identically.
+const openUserKeyModal = () => { S.modal='userkey'; S.modalErr=null; S.formSeeded=false; renderApp(); };
+
+const UserKeyModal = () => {
+  const f = viewState('userkey_form', { key_type: 'webhook_secret', label: '' });
+  if (!S.formSeeded) { f.key_type='webhook_secret'; f.label=''; S.formSeeded = true; }
+  const save = async () => {
+    const label = String(f.label || '').trim();
+    if (!label) return toast('A label for this key is required.', 'err');
+    S.loading=true; S.modalErr=null; renderApp();
+    try {
+      const r = await API.createUserKey(f.key_type, label);
+      S.newApiKey = r.key; S.userKeys = null; toast('Integration key created'); closeModal();
+    } catch(e){ S.modalErr = e.message || 'Could not create the integration key'; toast(S.modalErr,'err'); }
+    S.loading=false; renderApp();
+  };
+  return html`<${ModalShell} title="New Integration Key" onClose=${closeModal}>
+    <div class="mb-4"><label class="label">Kind</label>
+      <select class="input" aria-label="Integration key kind" value=${f.key_type} onChange=${e=>f.key_type=e.target.value}>
+        <option value="webhook_secret">Webhook secret — signs calls this workspace sends or receives</option>
+        <option value="surface_token">Surface token — identifies one embedded surface</option>
+        <option value="primary">Workspace key — one key for this whole workspace</option>
+      </select></div>
+    <div class="mb-4"><label class="label">Label</label><input class="input" aria-label="Integration key label" value=${f.label} onInput=${e=>f.label=e.target.value} placeholder="e.g. Website contact form" /></div>
+    <p class="text-xs text-gray-500 mb-4">The label is how you will recognise this key later. The key is stored sealed, so View and Copy work whenever you need it again.</p>
+    ${S.modalErr && html`<div style="background:#fef2f2;border:1px solid #fecaca;color:var(--danger);padding:12px;border-radius:10px;font-size:13px;margin-bottom:16px">${S.modalErr}</div>`}
+    <button class="btn w-full" onClick=${save} disabled=${S.loading}>${S.loading?spinner():'Create Integration Key'}</button>
+  <//>`; };
+
+MODALS.userkey = UserKeyModal;
 
 const ApiKeyModal = () => {
   // kanban t_8b4aba31 — the draft lives in the SHARED view object (S.views['apikey_form']), never a

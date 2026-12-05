@@ -8,7 +8,7 @@ const LeadsView = () => {
         <div><h1 class="text-xl font-extrabold text-gray-900">Leads</h1><p class="text-sm text-gray-500 mt-1">Your captured leads</p></div>
         <div class="flex gap-2 items-center"><button class="btn text-sm" onClick=${openLeadModal}>+ Add Lead</button><${SurfaceFilter} value=${S.leadSurface} onChange=${setLeadSurface} /><button class="btn-outline text-sm" onClick=${loadLeads} disabled=${S.loading}>${S.loading?spinner():'Refresh'}</button></div>
       </header>
-      ${list.length === 0 ? html`<div class="empty">No leads yet.</div>` : html`
+      ${list.length === 0 ? html`<div class="empty">No leads yet. Press \u201c+ Add Lead\u201d to enter one by hand, or connect a form so captured leads arrive here.</div>` : html`
       <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Status</th><th>CoreSwift</th><th>Created</th><th></th></tr></thead><tbody>
         ${list.map(l => html`<tr key=${l.id}><td class="font-semibold">${l.name || '—'}</td><td>${l.email || '—'}</td><td>${l.company || '—'}</td><td>${statusBadge(l.status || 'new')}</td><td>${syncBadge(l.coreswift_sync_status, l.coreswift_sync_detail)}</td><td>${fmtDate(l.created_at)}</td><td class="text-right"><button class="btn-red text-xs" onClick=${()=>delLead(l.id)}>Del</button></td></tr>`)}
       </tbody></table></div>`}
@@ -34,7 +34,7 @@ const LeadModal = () => {
   if (!S.formSeeded) { f.name=''; f.email=''; f.phone=''; f.company=''; f.status='new'; f.notes=''; S.formSeeded = true; }
   const save = async () => {
     const name = String(f.name || '').trim();
-    if (!name) return toast('A name is required', 'err');
+    if (!name) return toast('A lead name is required.', 'err');
     const email = String(f.email || '').trim();
     if (email && email.indexOf('@') < 1) return toast('That email address is not valid', 'err');
     S.loading=true; renderApp();

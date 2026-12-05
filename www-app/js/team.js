@@ -87,7 +87,7 @@ const InviteModal = () => {
   if (!S.formSeeded) { f.name=''; f.email=''; f.role='team_member'; S.formSeeded = true; }
   const perms = {};
   const save = async () => {
-    if(!f.name || !f.email) return toast('Name and email are required','err');
+    if(!f.name || !f.email) return toast('A name and an email address are required.','err');
     S.loading=true; S.modalErr=null; renderApp();
     try {
       const permissions = {}; TEAM_PERMS.forEach(k => { if(perms[k]) permissions[k]=true; });

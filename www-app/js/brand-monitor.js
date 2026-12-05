@@ -8,7 +8,7 @@ const BrandMonitorView = () => {
         <div><h1 class="text-xl font-extrabold text-gray-900">Brand Monitor</h1><p class="text-sm text-gray-500 mt-1">Track mentions of your brand</p></div>
         <button class="btn text-sm" onClick=${openBrandModal}>+ New Monitor</button>
       </header>
-      ${list.length === 0 ? html`<div class="empty">No brand monitors yet.</div>` : html`
+      ${list.length === 0 ? html`<div class="empty">No brand monitors yet. Press \u201c+ New Monitor\u201d to track your first brand.</div>` : html`
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         ${list.map(b => html`<div class="card" key=${b.id} style="margin-bottom:0"><h3 class="font-semibold text-gray-800">${b.brand_name}</h3>
           <div class="mt-2">${(b.platforms||[]).map(p=>html`<span class="chip">${p}</span>`)}</div>
@@ -37,7 +37,7 @@ const BrandModal = () => {
   // value=${...} binding existed). value=${f.<key>} now makes the shared draft visible.
   const f = viewState('brand_form', { name:'', kw:'' });
   if (!S.formSeeded) { f.name=''; f.kw=''; S.formSeeded = true; }
-  const save = async () => { if(!f.name) return toast('Brand name required','err'); const keywords = f.kw.split(',').map(s=>s.trim()).filter(Boolean); S.loading=true; renderApp(); try { await API.post('/brand-monitors', { brand_name: f.name, keywords, platforms: ['web','news','social'] }); toast('Brand monitor created'); S.brands=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
+  const save = async () => { if(!f.name) return toast('A brand name is required.','err'); const keywords = f.kw.split(',').map(s=>s.trim()).filter(Boolean); S.loading=true; renderApp(); try { await API.post('/brand-monitors', { brand_name: f.name, keywords, platforms: ['web','news','social'] }); toast('Brand monitor created'); S.brands=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
   return html`<${ModalShell} title="New Brand Monitor" onClose=${closeModal}>
     <div class="mb-4"><label class="label">Brand Name</label><input class="input" aria-label="Brand name" value=${f.name} onInput=${e=>f.name=e.target.value} placeholder="Your Company" /></div>
     <div class="mb-4"><label class="label">Keywords (comma separated)</label><input class="input" aria-label="Keywords, comma separated" value=${f.kw} onInput=${e=>f.kw=e.target.value} placeholder="brand, product, keyword" /></div>

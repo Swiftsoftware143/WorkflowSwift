@@ -48,10 +48,16 @@ const renderTplGrid = () => {
     // server now sends the tier's `name` alongside the slug.
     const planName = (S.plan && (S.plan.name || S.plan.plan_name)) || '';
     msgEl.textContent = isPaid
-      ? ("Industry: " + indTxt + " — templates outside your industry require an upgrade")
+      ? ("Industry: " + indTxt + " — templates are filed by industry. Switch industry to browse another set; no plan upgrade changes an industry template.")
       : ((planName ? "Plan: " + planName + " — " : "") + "templates are included. Install up to your plan's limit — the next one past it asks you to upgrade.");
   }
-  if (!list.length) { root.innerHTML = '<div class="empty">No templates available.</div>'; return; }
+  if (!list.length) {
+    root.innerHTML = '<div class="empty">No templates are published for ' + esc(indName || slug || 'this industry') + ' yet. Switch industry to browse another set, or build a workflow from scratch in the Builder.'
+      + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn text-sm" data-tpl-switch="1">Switch industry</button><button class="btn-outline text-sm" data-tpl-builder="1">Open Builder</button></div></div>';
+    root.querySelectorAll('[data-tpl-switch]').forEach(b => b.addEventListener('click', () => openIndustryPicker()));
+    root.querySelectorAll('[data-tpl-builder]').forEach(b => b.addEventListener('click', () => setView('builder')));
+    return;
+  }
   const cards = list.map(t => {
     // How many steps the template carries. `steps_count` is server-computed (GET /templates) because
     // the row shape carries no count and `POST /templates/{id}/install` refuses a template with none
@@ -75,13 +81,17 @@ const renderTplGrid = () => {
       +'<div class="flex items-start justify-between"><h3 class="font-semibold text-gray-800">'+esc(t.name)+'</h3><span class="badge b-gray">Locked</span></div>'
       +'<p class="text-sm text-gray-500 mt-1 mb-3">'+esc(t.description||'No description')+'</p>'
       +'<div class="mb-3">'+(t.category?'<span class="chip">'+esc(t.category)+'</span>':'')+stepsChip+'<span class="chip">'+lockedChip+'</span></div>'
-      +'<div class="flex gap-2"><button class="btn text-sm flex-1" data-tpl-upgrade="1">Upgrade to Unlock</button><button class="btn-outline text-sm flex-1" data-tpl-export="'+esc(t.id)+'|'+esc(t.name)+'">View JSON</button></div>'
+      +'<div class="flex gap-2">'+(isPaid
+        ? '<button class="btn text-sm flex-1" data-tpl-switch="1">Switch industry</button>'
+        : '<button class="btn text-sm flex-1" data-tpl-upgrade="1">Upgrade to Unlock</button>')
+      +'<button class="btn-outline text-sm flex-1" data-tpl-export="'+esc(t.id)+'|'+esc(t.name)+'">View JSON</button></div>'
       +'</div>';
   }).join('');
   root.innerHTML = '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">'+cards+'</div>';
   root.querySelectorAll('[data-tpl-install]').forEach(b=>b.addEventListener('click',()=>installTemplate(b.getAttribute('data-tpl-install'))));
   root.querySelectorAll('[data-tpl-export]').forEach(b=>{ const p=b.getAttribute('data-tpl-export').split('|'); b.addEventListener('click',()=>exportTemplate(p[0],p[1])); });
   root.querySelectorAll('[data-tpl-upgrade]').forEach(b=>b.addEventListener('click',()=>upgradeTemplates()));
+  root.querySelectorAll('[data-tpl-switch]').forEach(b=>b.addEventListener('click',()=>openIndustryPicker()));
 };
 // The pane's OWN upsell used to open the marketing site's #features anchor, which never
 // mentions upgrading — a CTA that led nowhere. It now opens the in-app Plan & Billing view.

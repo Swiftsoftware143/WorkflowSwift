@@ -258,32 +258,46 @@ pub async fn list_credit_packages(State(state): State<AppState>) -> ApiResult<im
 }
 
 /// POST /api/v1/credits/rollover
-/// Move remaining balance to a non-expiring rollover bucket.
-/// This is called automatically at the end of a billing cycle.
-/// Rollover credits never expire.
+/// Move the spendable balance into the non-expiring rollover bucket.
+///
+/// This used to INSERT a +N `rollover` row and stop: `balance` is SUM(amount) over every row, so each
+/// press MINTED N credits (measured live 2026-12-05: 5,000 -> 10,000 on David's own workspace, and a
+/// second press minted again). A rollover is a MOVE, so it is now written as two rows that net to
+/// zero: +N `rollover` (the destination bucket) and -N `rollover_move` (the source). `rollover_balance`
+/// still sums only `rollover`; `non_rollover` deliberately sums every type EXCEPT `rollover`, so the
+/// -N `rollover_move` leg cancels the +N it came from and the total is unchanged.
+///
+/// The account row is locked for the read-then-write, so two presses cannot both see the same
+/// balance and mint twice. A second press finds nothing to move and says so.
 pub async fn rollover_credits(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
+    let mut tx = state.db.begin().await?;
 
-    // Get current non-rollover balance
+    // One writer per account: hold the account row so the balance cannot change under the move.
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM accounts WHERE id = $1 FOR UPDATE")
+        .bind(aid)
+        .fetch_one(&mut *tx)
+        .await?;
+
     let non_rollover: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1 AND transaction_type != 'rollover'",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions \
+         WHERE aid = $1 AND transaction_type <> 'rollover'",
     )
     .bind(aid)
-    .fetch_one(&state.db)
-    .await
-    .unwrap_or(0);
+    .fetch_one(&mut *tx)
+    .await?;
 
     if non_rollover <= 0 {
+        tx.commit().await?;
         return Ok(Json(json!({
             "message": "No credits to roll over",
             "rolled": 0
         })));
     }
 
-    // Move positive balance to rollover bucket
     sqlx::query(
         r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
            VALUES ($1, $2, $3, 'rollover', 'Credits rolled over from previous cycle — never expires')"#,
@@ -291,26 +305,34 @@ pub async fn rollover_credits(
     .bind(Uuid::new_v4())
     .bind(aid)
     .bind(non_rollover)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
 
-    // Subtract from non-rollover balance (mark as moved to rollover)
-    // By recording a negative rollover entry that cancels out the non-rollover balance
-    // Actually, the simpler approach: record the rollover transaction, which adds to rollover total.
-    // The non-rollover transactions still exist — but when we query for balance,
-    // we sum ALL transactions, and separate rollover_balance query sums only 'rollover' type.
-    // This means the user's total balance doesn't change — just re-categorized.
+    // The source side of the move. It is NOT a `rollover` row (so it never counts as available
+    // rollover) and it IS counted by `non_rollover` (which sums every type except `rollover`), so the
+    // -N here cancels the +N that was just moved and `non_rollover` reads 0 next time — the same
+    // credits can never be moved twice.
+    sqlx::query(
+        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+           VALUES ($1, $2, $3, 'rollover_move', 'Moved into the rollover bucket — never expires')"#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(aid)
+    .bind(-non_rollover)
+    .execute(&mut *tx)
+    .await?;
 
     let total: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
     )
     .bind(aid)
-    .fetch_one(&state.db)
-    .await
-    .unwrap_or(0);
+    .fetch_one(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
 
     Ok(Json(json!({
-        "message": format!("{} credits rolled over — never expires", non_rollover),
+        "message": format!("{} credits moved to rollover — they never expire", non_rollover),
         "rolled": non_rollover,
         "total_balance": total
     })))

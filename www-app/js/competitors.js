@@ -8,7 +8,7 @@ const CompetitorsView = () => {
         <div><h1 class="text-xl font-extrabold text-gray-900">Competitors</h1><p class="text-sm text-gray-500 mt-1">Watch changes from competitors</p></div>
         <button class="btn text-sm" onClick=${openCompetitorModal}>+ Add Competitor</button>
       </header>
-      ${list.length === 0 ? html`<div class="empty">No competitors tracked yet.</div>` : html`
+      ${list.length === 0 ? html`<div class="empty">No competitors tracked yet. Press \u201c+ Add Competitor\u201d to watch a competitor's site.</div>` : html`
       <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Name</th><th>Website</th><th>Status</th><th>Last Checked</th><th></th></tr></thead><tbody>
         ${list.map(c => html`<tr key=${c.id}><td class="font-semibold">${c.name}</td><td>${c.website ? html`<a class="text-blue-600" href=${c.website} target="_blank">${c.website}</a>` : '—'}</td><td>${statusBadge(c.is_active?'active':'paused')}</td><td>${fmtDate(c.last_checked_at)}</td><td class="text-right" style="white-space:nowrap"><button class="btn-outline text-xs" onClick=${()=>checkCompetitor(c.id)}>Check</button><button class="btn-outline text-xs" style="margin-left:4px" onClick=${()=>openCompetitorEdit(c)}>Edit</button><button class="btn-outline text-xs" style="margin-left:4px" onClick=${()=>showCompetitorHistory(c)}>History</button><button class="btn-red text-xs" style="margin-left:4px" onClick=${()=>delCompetitor(c.id)}>Delete</button></td></tr>`)}
       </tbody></table></div>`}
@@ -51,7 +51,7 @@ const CompetitorModal = () => {
   // binding (the DOM kept the text while the handlers read the emptied locals).
   const f = viewState('comp_form', { name:'', web:'' });
   if (!S.formSeeded) { f.name=''; f.web=''; S.formSeeded = true; }
-  const save = async () => { if(!f.name) return toast('Name required','err'); S.loading=true; renderApp(); try { await API.post('/competitors', { name: f.name, website: f.web }); toast('Competitor added'); S.competitors=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
+  const save = async () => { if(!f.name) return toast('A competitor name is required.','err'); S.loading=true; renderApp(); try { await API.post('/competitors', { name: f.name, website: f.web }); toast('Competitor added'); S.competitors=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
   return html`<${ModalShell} title="Add Competitor" onClose=${closeModal}>
     <div class="mb-4"><label class="label">Competitor Name</label><input class="input" aria-label="Competitor name" value=${f.name} onInput=${e=>f.name=e.target.value} placeholder="Competitor Inc" /></div>
     <div class="mb-4"><label class="label">Website</label><input class="input" aria-label="Competitor website" value=${f.web} onInput=${e=>f.web=e.target.value} placeholder="https://competitor.com" /></div>
@@ -60,7 +60,7 @@ const CompetitorModal = () => {
 
 const CompetitorEditModal = () => {
   const d = S.compEdit || {};
-  const save = async () => { if(!String(d.name||'').trim()) return toast('Name required','err'); S.loading=true; renderApp(); try { await API.put('/competitors/'+d.id, { name: d.name, website: d.website, description: d.description, is_active: d.is_active!==false }); toast('Competitor updated'); S.competitors=null; S.compEdit=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
+  const save = async () => { if(!String(d.name||'').trim()) return toast('A competitor name is required.','err'); S.loading=true; renderApp(); try { await API.put('/competitors/'+d.id, { name: d.name, website: d.website, description: d.description, is_active: d.is_active!==false }); toast('Competitor updated'); S.competitors=null; S.compEdit=null; closeModal(); } catch(e){ toast(e.message,'err'); } S.loading=false; renderApp(); };
   return html`<${ModalShell} title="Edit Competitor" onClose=${()=>{S.compEdit=null;closeModal();}}>
     <div class="mb-4"><label class="label">Competitor Name</label><input class="input" aria-label="Competitor name" value=${d.name||''} onInput=${e=>{d.name=e.target.value;}} placeholder="Competitor Inc" /></div>
     <div class="mb-4"><label class="label">Website</label><input class="input" aria-label="Competitor website" value=${d.website||''} onInput=${e=>{d.website=e.target.value;}} placeholder="https://competitor.com" /></div>

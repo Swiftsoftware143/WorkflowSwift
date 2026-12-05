@@ -11,7 +11,7 @@ const InstancesView = () => {
           <button class="btn-outline text-sm" onClick=${loadInstances} disabled=${S.loading}>${S.loading?spinner():'Refresh'}</button>
         </div>
       </header>
-      ${list.length === 0 ? html`<div class="empty">No instances yet.</div>` : html`
+      ${list.length === 0 ? html`<div class="empty">No instances yet. Every workflow run is recorded here — run a workflow from Workflows, then press Refresh.</div>` : html`
       <div class="card" style="padding:0;overflow:auto"><table class="table"><thead><tr><th>Name</th><th>Status</th><th>Step</th><th>Started</th><th>Completed</th><th></th></tr></thead><tbody>
         ${list.map(i => html`<tr key=${i.id}><td class="font-semibold">${i.name}</td><td>${statusBadge(i.status)}</td><td>${i.current_step_order ?? '—'}</td><td>${fmtDate(i.started_at)}</td><td>${fmtDate(i.completed_at)}</td><td class="text-right whitespace-nowrap"><button class="btn-outline text-xs" onClick=${()=>openLogs(i.id)}>Logs</button></td></tr>`)}
       </tbody></table></div>`}

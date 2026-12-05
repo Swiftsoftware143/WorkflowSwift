@@ -73,8 +73,8 @@ const WfModal = () => {
     S.formSeeded = true;
   }
   const surfaces = S.surfaces || [];
-  const save = async () => { if(!f.name) return toast('Name required','err');
-    if (f.trigger === 'incoming' && !f.src.trim()) return toast('Name the source tool that pushes to this workflow','err');
+  const save = async () => { if(!f.name) return toast('A workflow name is required.','err');
+    if (f.trigger === 'incoming' && !f.src.trim()) return toast('Name the source tool that pushes to this workflow.','err');
     S.loading=true; renderApp();
     try {
       const body = { name: f.name, description: f.desc, category: f.cat };
