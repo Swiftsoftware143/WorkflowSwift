@@ -172,6 +172,17 @@ html{color-scheme:light}
 body{background:#ffffff!important;color:#0f172a!important;font-family:system-ui,-apple-system,"Segoe UI",Inter,sans-serif;
   line-height:1.65;font-size:16.5px}
 .hero{background:radial-gradient(1000px 420px at 78% -12%,rgba(220,38,38,.08),transparent 62%),#fff!important;min-height:auto;padding:96px 0 72px}
+
+/* 2026-12-05: the light-family overlay above re-applies .hero padding AFTER the short-window
+   media query, so at phone height the hero filled the viewport again and the fixed consent bar
+   covered the "Start Free" CTA (mktg-cta-watch, 390x640). Re-assert the short-window geometry
+   here, where it wins the cascade. */
+@media (max-height:760px){
+  .hero{padding:48px 0 36px}
+  .hero-badge{margin-bottom:12px}
+  .hero h1{font-size:clamp(1.9rem,6.6vw,2.6rem)!important;margin-bottom:12px}
+  .hero p{margin-bottom:16px}
+}
 .hero-bg{opacity:.25!important}
 h1{color:#0f172a!important;font-size:clamp(2.3rem,4.6vw,3.5rem)!important;letter-spacing:-.03em!important;line-height:1.06!important}
 h2{color:#0f172a!important;letter-spacing:-.028em}
