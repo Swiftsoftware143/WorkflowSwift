@@ -13,6 +13,7 @@ const CreditsView = () => {
       ${S.planCaps ? html`<div class="card" style="margin-bottom:16px">
         <h3 class="font-semibold text-gray-800 mb-2">${S.planCaps.plan_assigned === false ? ('Running on ' + (S.planCaps.plan_name || S.planCaps.plan_slug || 'Free') + ' limits — no plan chosen yet') : ('Your plan — ' + (S.planCaps.plan_name || S.planCaps.plan_slug || '—'))}</h3>
         <p class="text-sm text-gray-600">${Number(S.planCaps.max_industries) < 0 ? ('Industries: ' + fmtAmt(S.planCaps.current_industries) + ' used — Unlimited on this plan') : ('Industries: ' + fmtAmt(S.planCaps.current_industries) + ' of ' + fmtAmt(S.planCaps.max_industries) + ' used' + (S.planCaps.industries_remaining != null ? (' — ' + fmtAmt(S.planCaps.industries_remaining) + ' left') : ''))}</p>
+        <p class="text-sm text-gray-500 mt-2">Rollover moves unused credits into a bucket that never expires. Your total balance does not change, and the same credits cannot be moved twice.</p>
         <div class="mt-3 flex items-center gap-3 flex-wrap">
           <button class="btn-outline text-sm" onClick=${rolloverNow} disabled=${S.loading}>Roll over unused credits</button>
           ${S.rolloverMsg ? html`<span class="text-sm text-gray-600">${S.rolloverMsg}</span>` : ''}
