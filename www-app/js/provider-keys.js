@@ -95,7 +95,7 @@ const ProviderCatalogue = () => {
         </div>`}
     ${PKC.open ? html`<div style="margin-top:12px">
       ${PKC.providers === null ? html`<div class="empty">Reading ${PKC.open}…</div>`
-        : PKC.providers.length === 0 ? html`<div class="empty">No providers in ${PKC.open}.</div>`
+        : PKC.providers.length === 0 ? html`<div class="empty">No providers are listed under ${PKC.open} yet. Pick another category, or come back when your provider appears in the catalogue.</div>`
         : html`<table class="table"><thead><tr><th>Provider</th><th>Name</th><th>Notes</th><th></th></tr></thead><tbody>
             ${PKC.providers.map(p => html`<tr key=${p.key}>
               <td class="font-semibold">${p.key}</td>
@@ -150,7 +150,7 @@ const ProviderKeysView = () => {
       </div>
       <${ProviderCatalogue} />
       ${list.length === 0
-        ? html`<div class="empty">No provider keys stored yet.</div>`
+        ? html`<div class="empty">No provider keys stored yet. Pick a provider in the form above and press “Save key” to store one.</div>`
         : html`<div class="card" style="padding:0;overflow:auto"><table class="table">
             <thead><tr><th>Provider</th><th>Key</th><th>Endpoint</th><th>Stored</th><th>Active</th><th></th></tr></thead>
             <tbody>

@@ -5,7 +5,7 @@ const ProspectingResultsView = () => {
   return html`
     <div>
       <header class="flex items-start justify-between mb-5"><div><h1 class="text-xl font-extrabold text-gray-900">Search Results</h1><p class="text-sm text-gray-500 mt-1">${arr.length} businesses found</p></div><button class="btn-outline text-sm" onClick=${()=>setView('prospecting')}>Back</button></header>
-      ${arr.length === 0 ? html`<div class="empty">No results.</div>` : html`
+      ${arr.length === 0 ? html`<div class="empty">No results yet. Run a search on the Prospecting screen and its matches appear here, ready to enrich.</div>` : html`
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         ${arr.map((b,i) => html`<div class="card" key=${i} style="margin-bottom:0"><h3 class="font-semibold text-gray-800">${b.name || b.business_name || 'Business '+(i+1)}</h3>
           ${b.website ? html`<a class="text-sm text-blue-600" href=${b.website} target="_blank">${b.website}</a>` : ''}
