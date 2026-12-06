@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
+use super::attempt_guard;
 use super::middleware::create_token;
 use super::models::*;
 use crate::auth::api_key_auth::{argon2_hash, argon2_verify_result, is_usable_hash};
@@ -338,27 +339,30 @@ pub async fn login(
     headers: axum::http::HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<impl IntoResponse> {
-    // Failed-sign-in throttle (cron 2026-10-25): before this, thirty-six consecutive wrong
-    // passwords were answered 401 with no limit. The concurrency shed and the per-account
-    // limiters above bound WORK and RATE, not GUESSES. The counter is keyed on the CLIENT
-    // ADDRESS, never on the account (a per-account lockout is a denial of service against any
-    // known customer). See `crate::login_throttle`.
-    let throttle_key = crate::login_throttle::client_identity(&headers);
-    if let Err(wait) = state.login_throttle.check(&throttle_key) {
+    // ── THE IN-APP ATTEMPT GUARD (kanban t_f3b31802) ──────────────────────────────────────
+    // Checked and counted FIRST, before the account is even looked up, so the answer for a
+    // locked key is byte-identical whether or not that address exists. It counts FAILED
+    // attempts only (a success clears the account key), and a request it refuses is never
+    // counted — a locked-out caller cannot extend its own lock.
+    let guard = attempt_guard::Guard::new(
+        attempt_guard::SCOPE_LOGIN,
+        Some(req.email.as_str()),
+        attempt_guard::client_ip_from_headers(&headers),
+    );
+
+    if let Some(lock) = guard.locked_for(&state.db).await? {
         tracing::warn!(
-            "sign-in paused for {}: failed-attempt allowance spent ({}s left)",
-            throttle_key,
-            wait
+            event = "auth_signin_refused_locked",
+            key_kind = %lock.key_kind,
+            account = %attempt_guard::mask_email(&req.email),
+            ip = %guard.ip_text(),
+            minutes_remaining = lock.minutes(),
+            "sign-in refused: the attempt guard is locked"
         );
         return Err(AppError::TooManyAttempts {
-            retry_after_secs: wait,
+            retry_after_seconds: lock.seconds,
         });
     }
-    // One closure for every invalid-credentials answer, so no arm can forget the counter.
-    let failed = || {
-        state.login_throttle.record_failure(&throttle_key);
-        AppError::InvalidCredentials
-    };
     // The same normalisation the writers store by, matched case-insensitively so an account stored
     // with capitals (or created before normalisation existed) still resolves when the customer
     // retypes their address with different casing. A malformed value is NOT refused here: login
@@ -387,8 +391,23 @@ pub async fn login(
             "login refused: more than {} rows carry one address",
             MAX_LOGIN_CANDIDATES
         );
-        return Err(failed());
+        record_signin_failure(&state, &guard, None, &req.email).await?;
+        return Err(AppError::InvalidCredentials);
     }
+
+    // The owner for the audit row: exactly one usable-hash identity → its (aid, id). An unknown or
+    // ambiguous address writes only the structured WARN (the audit_logs row needs a real `aid`).
+    let owner: Option<(Uuid, Uuid)> = {
+        let usable: Vec<&User> = candidates
+            .iter()
+            .filter(|c| is_usable_hash(&c.password_hash))
+            .collect();
+        if usable.len() == 1 {
+            Some((usable[0].aid, usable[0].id))
+        } else {
+            None
+        }
+    };
 
     // A stored hash that is not a usable Argon2 PHC string is not a credential: no password can
     // match it, and it must never turn a login into a 500. Two live cases — a user created by a
@@ -423,7 +442,10 @@ pub async fn login(
         // Exactly one row holds this credential: it IS the identity, whatever the heap order.
         (1, Some(user)) => user,
         // No row does — an unknown address, a wrong password, or a row with no usable hash.
-        (0, _) => return Err(failed()),
+        (0, _) => {
+            record_signin_failure(&state, &guard, owner, &req.email).await?;
+            return Err(AppError::InvalidCredentials);
+        }
         // Several tenants' rows hold this same credential and a login carries no tenant. Minting a
         // session for one of them would be the heap-order lottery again, so refuse — and say it
         // once, in the log, where an operator can see the address needs one identity.
@@ -432,7 +454,8 @@ pub async fn login(
                 rows = n,
                 "login refused: one address matches more than one stored credential"
             );
-            return Err(failed());
+            record_signin_failure(&state, &guard, None, &req.email).await?;
+            return Err(AppError::InvalidCredentials);
         }
     };
 
@@ -474,9 +497,9 @@ pub async fn login(
         ));
     }
 
-    // A correct password clears this address's failures, so a customer who mistyped twice
-    // inside the window is not left counting down.
-    state.login_throttle.clear(&throttle_key);
+    // A correct password clears this account's failure counter (rule 5). The IP row is left alone
+    // on purpose — a working credential must not wipe the address's offence history.
+    guard.clear_account(&state.db).await?;
 
     // Update last_login
     sqlx::query("UPDATE users SET last_login_at = NOW() WHERE id = $1")
@@ -1338,10 +1361,150 @@ pub async fn confirm_email_change(
     })))
 }
 
+/// Count one failed sign-in against the ACCOUNT and the ADDRESS, and write the audit trail when the
+/// attempt is the one that trips the limit.
+async fn record_signin_failure(
+    state: &AppState,
+    guard: &attempt_guard::Guard<'_>,
+    owner: Option<(Uuid, Uuid)>,
+    typed_email: &str,
+) -> ApiResult<()> {
+    let locks = guard.record_attempt(&state.db).await?;
+    for lock in &locks {
+        audit_lock(
+            state,
+            guard,
+            typed_email,
+            owner,
+            lock,
+            "auth.login_locked",
+            "failures",
+        )
+        .await;
+    }
+    Ok(())
+}
+
+/// One reset-door attempt: count it on the account and the address, then audit anything it locked.
+async fn record_reset_failure(
+    state: &AppState,
+    guard: &attempt_guard::Guard<'_>,
+    typed_email: &str,
+    owner: Option<(Uuid, Uuid)>,
+) -> ApiResult<()> {
+    let locks = guard.record_attempt(&state.db).await?;
+    for lock in &locks {
+        audit_lock(
+            state,
+            guard,
+            typed_email,
+            owner,
+            lock,
+            "auth.reset_locked",
+            "attempts",
+        )
+        .await;
+    }
+    Ok(())
+}
+
+/// One audit line per lock, in two places on purpose:
+///   * a structured `WARN` in the app log, ALWAYS — that is the trail an operator reads without an
+///     account in hand, and it is the floor the fleet standard asks for; and
+///   * a row in `audit_logs` when the address belongs to an account, so the account's own audit
+///     trail shows the attempt against it.
+/// `audit_logs.aid` is NOT NULL, so an unknown address cannot get the row — the WARN carries the
+/// same fields, and neither the row nor the WARN ever holds the whole address.
+async fn audit_lock(
+    state: &AppState,
+    guard: &attempt_guard::Guard<'_>,
+    typed_email: &str,
+    owner: Option<(Uuid, Uuid)>,
+    lock: &attempt_guard::Lock,
+    action: &str,
+    count_field: &str,
+) {
+    let masked = attempt_guard::mask_email(typed_email);
+
+    tracing::warn!(
+        event = "auth_attempt_lock",
+        action = action,
+        scope = guard.scope_name(),
+        key_kind = %lock.key_kind,
+        account = %masked,
+        ip = %guard.ip_text(),
+        attempts = lock.attempts,
+        lock_seconds = lock.seconds,
+        "attempt guard locked a key"
+    );
+
+    let Some((aid, user_id)) = owner else {
+        return;
+    };
+    let mut changes = serde_json::json!({
+        "scope": guard.scope_name(),
+        "key_kind": lock.key_kind,
+        "masked_email": masked,
+        "attempts": lock.attempts,
+        "lock_seconds": lock.seconds,
+    });
+    // The login scope's count is a FAILURE count; the reset scopes' is a request count. Same
+    // column, named for what it means in that bucket so the trail cannot be misread later.
+    if count_field == "failures" {
+        changes["failures"] = serde_json::json!(lock.attempts);
+    }
+
+    // The row is best-effort: a failed audit write must never turn a lock into a 500. The WARN above
+    // is the guaranteed line; this is the account-scoped copy.
+    if let Err(e) = sqlx::query(
+        "INSERT INTO audit_logs (id, aid, user_id, action, entity_type, entity_id, changes, ip_address) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(aid)
+    .bind(user_id)
+    .bind(action)
+    .bind("user")
+    .bind(user_id)
+    .bind(changes)
+    .bind(guard.ip_text())
+    .execute(&state.db)
+    .await
+    {
+        tracing::error!(error = %e, "audit_logs write failed for attempt-guard lock");
+    }
+}
+
 pub async fn forgot_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<ForgotPasswordRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    // ── THE RESET-MAIL BUCKET (attempt-guard rule 6) ───────────────────────────────────────
+    // This door has no right/wrong answer — it always replies "if that email is registered…" — so
+    // EVERY request counts here, not only failures, in its own scope so hammering reset can never
+    // lock sign-in and hammering sign-in can never lock reset.
+    let guard = attempt_guard::Guard::new(
+        attempt_guard::SCOPE_RESET_MAIL,
+        Some(req.email.as_str()),
+        attempt_guard::client_ip_from_headers(&headers),
+    );
+
+    if let Some(lock) = guard.locked_for(&state.db).await? {
+        tracing::warn!(
+            event = "auth_reset_refused_locked",
+            key_kind = %lock.key_kind,
+            account = %attempt_guard::mask_email(&req.email),
+            ip = %guard.ip_text(),
+            minutes_remaining = lock.minutes(),
+            "password reset refused: the attempt guard is locked"
+        );
+        return Err(AppError::TooManyResetRequests {
+            retry_after_seconds: lock.seconds,
+        });
+    }
+    let reset_locks = guard.record_attempt(&state.db).await?;
+
     // Read through the same normalisation by which addresses are stored, and case-insensitively so
     // a pre-boundary row still resolves. The row is picked by IDENTITY, never by heap order
     // (t_8bcd0a8e): the unique index is `(aid, email)`, so one address can exist in several tenants
@@ -1368,6 +1531,22 @@ pub async fn forgot_password(
                 None
             }
         };
+
+    if !reset_locks.is_empty() {
+        let owner = reset_target.as_ref().map(|user| (user.aid, user.id));
+        for lock in &reset_locks {
+            audit_lock(
+                &state,
+                &guard,
+                &req.email,
+                owner,
+                lock,
+                "auth.reset_locked",
+                "attempts",
+            )
+            .await;
+        }
+    }
 
     if let Some(user) = reset_target {
         // A CLOSED account must not receive a reset link (2026-11-13, migration 113): resetting
@@ -1429,9 +1608,31 @@ pub async fn forgot_password(
 
 pub async fn reset_password(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<ResetPasswordRequest>,
 ) -> ApiResult<impl IntoResponse> {
+    // ── THE RESET-TOKEN BUCKET (attempt-guard rule 6) ───────────────────────────────────────
+    // Its OWN scope, so a locked sign-in cannot stop a customer from setting a new password (that
+    // is the remedy the refusal sentence points them at). Two keys: the address (known only once
+    // the token resolves) and, always, the caller's IP — guessing tokens from one address is bounded
+    // even when no token ever matches.
+    let ip = attempt_guard::client_ip_from_headers(&headers);
+    let ip_guard = attempt_guard::Guard::new(attempt_guard::SCOPE_RESET_TOKEN, None, ip);
+    if let Some(lock) = ip_guard.locked_for(&state.db).await? {
+        tracing::warn!(
+            event = "auth_reset_refused_locked",
+            key_kind = %lock.key_kind,
+            ip = %ip_guard.ip_text(),
+            minutes_remaining = lock.minutes(),
+            "reset-password refused: the attempt guard is locked"
+        );
+        return Err(AppError::TooManyResetRequests {
+            retry_after_seconds: lock.seconds,
+        });
+    }
+
     if req.new_password.len() < 6 {
+        ip_guard.record_attempt(&state.db).await?;
         return Err(AppError::Validation(
             "New password must be at least 6 characters".to_string(),
         ));
@@ -1444,8 +1645,42 @@ pub async fn reset_password(
     // token still matches and a stolen DB row never can.
     .bind(crate::security::reset_token::hash(&req.token))
     .fetch_optional(&state.db)
-    .await?
-    .ok_or_else(|| AppError::BadRequest("Invalid or expired reset token".to_string()))?;
+    .await?;
+
+    let Some(reset) = reset else {
+        // A token that matches nothing is the guess this bucket exists to bound.
+        ip_guard.record_attempt(&state.db).await?;
+        return Err(AppError::BadRequest(
+            "Invalid or expired reset token".to_string(),
+        ));
+    };
+
+    // The account is known from here, so the counter can be keyed by it as well as by the address.
+    let owner: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT aid, lower(email) FROM users WHERE id = $1")
+            .bind(reset.1)
+            .fetch_optional(&state.db)
+            .await?;
+    let owner_email = owner.as_ref().map(|(_, email)| email.as_str());
+    let guard = attempt_guard::Guard::new(attempt_guard::SCOPE_RESET_TOKEN, owner_email, ip);
+    if let Some(lock) = guard.locked_for(&state.db).await? {
+        tracing::warn!(
+            event = "auth_reset_refused_locked",
+            key_kind = %lock.key_kind,
+            account = %owner_email
+                .map(attempt_guard::mask_email)
+                .unwrap_or_else(|| "***".into()),
+            ip = %guard.ip_text(),
+            minutes_remaining = lock.minutes(),
+            "reset-password refused: the attempt guard is locked"
+        );
+        return Err(AppError::TooManyResetRequests {
+            retry_after_seconds: lock.seconds,
+        });
+    }
+
+    let owner_ref = owner.as_ref().map(|(aid, _)| (*aid, reset.1));
+    let audit_email = owner_email.unwrap_or("***");
 
     // A CLOSED account cannot be reopened by a reset link (2026-11-13, migration 113): a token
     // minted before the closure must not hand its holder a fresh credential on an ended account.
@@ -1455,6 +1690,7 @@ pub async fn reset_password(
             .fetch_one(&state.db)
             .await?;
     if closed_at.is_some() {
+        record_reset_failure(&state, &guard, audit_email, owner_ref).await?;
         return Err(AppError::BadRequest("This account is closed.".to_string()));
     }
 
@@ -1476,6 +1712,14 @@ pub async fn reset_password(
     sqlx::query("UPDATE password_resets SET used = true WHERE id = $1")
         .bind(reset.0)
         .execute(&state.db)
+        .await?;
+
+    // A COMPLETED reset is proof of mailbox ownership, so it clears the SIGN-IN lock for this
+    // account (rule 6 allows it, and the sign-in refusal sentence points people here). Only the
+    // login scope's account key: this bucket's own counters, and the address's offence history,
+    // stay exactly as they are.
+    attempt_guard::Guard::new(attempt_guard::SCOPE_LOGIN, owner_email, ip)
+        .clear_account(&state.db)
         .await?;
 
     Ok((

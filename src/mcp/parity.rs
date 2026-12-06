@@ -1404,7 +1404,6 @@ mod tests {
             pre_auth_limiters: crate::rate_limit::RateLimiters::new(30, 60),
             auth_in_flight: crate::rate_limit::AuthInFlight::new(8),
             provider_key_cache: crate::rate_limit::ProviderKeyCache::new(300),
-            login_throttle: crate::login_throttle::LoginThrottle::new(),
         }
     }
 

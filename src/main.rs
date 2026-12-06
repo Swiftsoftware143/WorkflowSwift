@@ -28,7 +28,6 @@ mod image_store;
 // Fleet-canonical integration schema describe endpoint (shared byte-for-byte
 // across sibling apps; the per-app config is `SCHEMA` below).
 mod integration_schema;
-mod login_throttle;
 // The product's own MCP door (kanban t_6364d995) — POST /mcp, built on the shared `mcp-door` crate.
 mod mcp;
 mod models;
@@ -261,7 +260,6 @@ async fn main() {
         rate_limiters,
         pre_auth_limiters,
         auth_in_flight,
-        login_throttle: crate::login_throttle::LoginThrottle::new(),
         provider_key_cache,
     };
 
