@@ -80,7 +80,7 @@ pub async fn register(
     // enforces the same rule again before its first write (design §3.1 rule 3).
     if super::signup::email_taken(&state.db, &email).await? {
         return Err(AppError::Duplicate(
-            "A user with this email already exists".to_string(),
+            super::signup::EMAIL_ALREADY_EXISTS.to_string(),
         ));
     }
 

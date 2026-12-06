@@ -189,7 +189,7 @@ pub async fn invite_user(
 
     if existing > 0 {
         return Err(AppError::Duplicate(
-            "A user with this email already exists".to_string(),
+            crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string(),
         ));
     }
 
@@ -212,7 +212,21 @@ pub async fn invite_user(
     .bind(&role)
     .bind(permissions.to_string())
     .execute(&state.db)
-    .await?;
+    .await
+    // The case-insensitive `users_email_lower_unique` backstop (kanban t_e14c6243): a racer that
+    // passed the global pre-check above but lost at INSERT must answer the SAME refusal sentence,
+    // never a bare 500.
+    .map_err(|e| {
+        if let sqlx::Error::Database(ref db_err) = e {
+            if matches!(
+                db_err.constraint(),
+                Some("users_aid_email_key" | "users_email_lower_unique")
+            ) {
+                return AppError::Duplicate(crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string());
+            }
+        }
+        AppError::from(e)
+    })?;
 
     // Get the account name for the email
     let account_name: String = sqlx::query_scalar("SELECT name FROM accounts WHERE id = $1")

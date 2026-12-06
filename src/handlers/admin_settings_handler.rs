@@ -1538,10 +1538,8 @@ pub async fn admin_create_account_owner(
         ));
     }
     if crate::auth::signup::email_taken(&state.db, &email).await? {
-        return Err(AppError::Conflict(
-            "That address already has a login in this app — sign in with it, or give the owner a \
-             different address."
-                .to_string(),
+        return Err(AppError::Duplicate(
+            crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string(),
         ));
     }
 
@@ -1574,8 +1572,11 @@ pub async fn admin_create_account_owner(
     .await
     .map_err(|e| {
         if let sqlx::Error::Database(ref db_err) = e {
-            if db_err.constraint() == Some("users_aid_email_key") {
-                return AppError::Duplicate("A user with this email already exists".to_string());
+            if matches!(
+                db_err.constraint(),
+                Some("users_aid_email_key" | "users_email_lower_unique")
+            ) {
+                return AppError::Duplicate(crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string());
             }
         }
         AppError::from(e)
@@ -2432,7 +2433,7 @@ pub async fn admin_create_account(
 
     if existing > 0 {
         return Err(AppError::Duplicate(
-            "A user with this email already exists".to_string(),
+            crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string(),
         ));
     }
 
@@ -2604,7 +2605,21 @@ pub async fn admin_create_account(
     .bind(&name)
     .bind(now)
     .execute(&state.db)
-    .await?;
+    .await
+    // The case-insensitive `users_email_lower_unique` backstop (kanban t_e14c6243): a racer that
+    // passed the pre-check above but lost at INSERT must answer the SAME refusal sentence, never a
+    // bare 500.
+    .map_err(|e| {
+        if let sqlx::Error::Database(ref db_err) = e {
+            if matches!(
+                db_err.constraint(),
+                Some("users_aid_email_key" | "users_email_lower_unique")
+            ) {
+                return AppError::Duplicate(crate::auth::signup::EMAIL_ALREADY_EXISTS.to_string());
+            }
+        }
+        AppError::from(e)
+    })?;
 
     // Send welcome email
     let email_result = crate::email::send_email(

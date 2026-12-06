@@ -142,11 +142,18 @@ async fn email_taken_on(conn: &mut PgConnection, email: &str) -> Result<bool, Ap
     Ok(n > 0)
 }
 
+/// The ONE sentence every account door answers for an address that is already a login — plain, with
+/// a way forward, never a bare 409 or a blank form (kanban t_e14c6243). Shared by every door that
+/// can mint a `users` row: the public signup, the internal provisioning door, the paid checkout,
+/// the team invite and both admin create-user arms.
+pub const EMAIL_ALREADY_EXISTS: &str =
+    "You already have an account with this email. Sign in, or reset your password.";
+
 /// The ONE refusal every account door answers for an address that is already a login: the same 409
 /// the `email_taken` pre-check returns, whether the caller was refused by the pre-check or lost the
 /// race and was refused by the account writer itself.
 fn duplicate_email() -> AppError {
-    AppError::Duplicate("A user with this email already exists".to_string())
+    AppError::Duplicate(EMAIL_ALREADY_EXISTS.to_string())
 }
 
 /// The slug the public signup has always derived from a workspace name: lowercased, spaces →
@@ -406,7 +413,14 @@ pub async fn create_account(
     .await
     .map_err(|e| {
         if let sqlx::Error::Database(ref db_err) = e {
-            if db_err.constraint() == Some("users_aid_email_key") {
+            // The composite `users_aid_email_key` is what used to (fail to) backstop a duplicate;
+            // `users_email_lower_unique` (kanban t_e14c6243) is the case-insensitive rule that
+            // actually makes one email one login. Either name means "address already taken" → the
+            // SAME refusal sentence, never a bare 500.
+            if matches!(
+                db_err.constraint(),
+                Some("users_aid_email_key" | "users_email_lower_unique")
+            ) {
                 return duplicate_email();
             }
         }

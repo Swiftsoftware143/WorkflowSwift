@@ -75,6 +75,7 @@ html[data-theme="dark"] #rplan{background:#26264a!important;border-color:#2563eb
   <label for="re" class="lbl">Work email</label>
   <input id="re" name="email" type="email" placeholder="you@company.com" autocomplete="email" aria-label="Work email" onkeydown="if(event.key==='Enter'&&!document.getElementById('rb').disabled){event.preventDefault();R();}">
   <p class="note">No password to choose &mdash; we'll email your login details so you can confirm your address by signing in.</p>
+  <p class="note">One email = one account. If you already have an account, sign in or reset your password instead.</p>
   <!-- The tier the visitor clicked on /pricing (cron 2026-10-21). Hidden unless ?plan= names one. -->
   <div id="rplan" class="note" style="display:none;background:#eef2ff;border:1px solid #bfdbfe;color:#3730a3;border-radius:8px;padding:9px 11px;text-align:left"></div>
   <button id="rb" onclick="R()">Create free account</button>

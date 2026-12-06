@@ -215,6 +215,9 @@
       <ul>
       <li>One tenant = one business account. Users, workflows, clients, leads, API keys and provider
         keys all belong to the tenant; reads are scoped to it server-side.</li>
+      <li><strong>One email = one account.</strong> You cannot create a second account on the same
+        email address. If signup says the address is already in use, sign in with it or reset the
+        password &mdash; that account is already there.</li>
       <li><code>GET /users</code> returns only your tenant's users; <code>GET /users/team</code> lists team members.</li>
       <li>The <strong>Admin area is only reachable by a super admin.</strong> Everyone else gets <code>403</code> from
         <code>/api/v1/admin/*</code>, enforced at the API (not just hidden in the UI).</li>
