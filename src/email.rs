@@ -520,6 +520,17 @@ pub async fn send_email(
         let subject_hint = inline_subject(template_type, vars);
         crate::compliance::log_refused(&state.db, mail_class, to, subject_hint.as_deref(), &reason)
             .await;
+        // The operator's send history must carry this non-send too (2026-12-07). A do-not-mail
+        // refusal is a REAL recipient — the customer who pressed "Stop these emails", or whose
+        // address hard-bounced onto the list — so hiding it behind `status <> 'withheld'` and
+        // explaining it away as a probe was the misreport the sibling apps fixed (MissedCall
+        // 0038290, FunnelSwift 2026-11-22). `email_message_log` above is the compliance evidence;
+        // this row answers "did that customer ever get their mail?" and must read as the non-send
+        // it is, not as a probe.
+        let detail = format!(
+            "withheld: recipient is on the do-not-mail list ({reason}), so nothing was sent (no provider request)"
+        );
+        append_send_log(state, to, template_type, "withheld", &detail).await;
         return Ok(()); // a deliberate refusal is not an error the caller should retry
     }
 

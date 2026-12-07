@@ -304,7 +304,7 @@ function renderAdminSettings(c){
    +'<button class="btn btn-sm btn-ghost" id="etest">Send test email</button></div>'
    +'<pre id="eresult" class="text-xs text-gray-600 mt-3 whitespace-pre-wrap"></pre></div>'
    +'<div class="card mt-4"><h2 class="text-xl font-bold mb-1">Recent sends</h2>'
-   +'<p class="text-xs text-gray-500 mb-3">The last 50 transactional emails this installation tried to send, newest first. The one-line status above only remembers the MOST RECENT message &mdash; every later mail overwrites it &mdash; so this list is the history: a welcome or password mail the provider refused stays visible here after other mail succeeds. Reserved/test addresses are not listed &mdash; a withheld row was never an attempt and no customer was affected.</p>'
+   +'<p class="text-xs text-gray-500 mb-3">The last 50 transactional emails this installation tried to send, newest first. The one-line status above only remembers the MOST RECENT message &mdash; every later mail overwrites it &mdash; so this list is the history: a welcome or password mail the provider refused stays visible here after other mail succeeds. Reserved/test addresses are not listed &mdash; a withheld row was never an attempt and no customer was affected. A refusal for an address on the do-not-mail list IS listed, because that is a real person to act on.</p>'
    +'<div id="esends"><p class="text-gray-400 text-sm">Loading...</p></div></div>'
    // The do-not-mail list (2026-11-20). The workflow notification mail now carries a "Stop these
    // emails" link; this is where the operator sees who took it up, and where an address can be
@@ -389,14 +389,15 @@ function renderAdminSettings(c){
     if(!sd||!sd.sends){el.innerHTML='<p class="text-red-500 text-sm">Could not load the send history.</p>';return}
     if(!sd.sends.length){el.innerHTML='<p class="text-gray-400 text-sm">No email has been attempted from this install yet.</p>';return}
     const esc2=s=>String(s==null?'':s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
-    const tone=st=>st==='sent'?'background:#dcfce7;color:#166534':(st==='withheld'?'background:#fef3c7;color:#92400e':'background:#fee2e2;color:#991b1b');
-    const label=st=>st==='sent'?'sent':(st==='withheld'?'not sent':'FAILED');
+    const isOptOut=s=>s.status==='withheld'&&/do-not-mail list/i.test(String(s.detail||''));
+    const tone=s=>s.status==='sent'?'background:#dcfce7;color:#166534':(s.status==='withheld'?'background:#fef3c7;color:#92400e':'background:#fee2e2;color:#991b1b');
+    const label=s=>s.status==='sent'?'sent':(isOptOut(s)?'not sent (do-not-mail)':(s.status==='withheld'?'withheld':'FAILED'));
     el.innerHTML='<table class="w-full text-sm"><thead><tr class="text-xs text-gray-500 text-left"><th class="py-1">When</th><th>To</th><th>Email</th><th>Result</th><th></th></tr></thead><tbody>'
-      +sd.sends.map(s=>'<tr class="border-t"><td class="py-1 whitespace-nowrap text-xs text-gray-500">'+esc2(s.at?new Date(s.at).toLocaleString():'')+'</td><td class="text-xs font-mono">'+esc2(s.to)+'</td><td class="text-xs">'+esc2(s.template||'')+'</td><td><span style="padding:1px 8px;border-radius:9999px;font-size:11px;'+tone(s.status)+'" title="'+esc2(s.detail||'')+'">'+label(s.status)+'</span></td><td class="text-right"><button class="btn btn-sm btn-ghost" data-reset="'+esc2(s.to)+'" title="Mail this customer a fresh password-reset link">Send reset</button></td></tr>').join('')
+      +sd.sends.map(s=>'<tr class="border-t"><td class="py-1 whitespace-nowrap text-xs text-gray-500">'+esc2(s.at?new Date(s.at).toLocaleString():'')+'</td><td class="text-xs font-mono">'+esc2(s.to)+'</td><td class="text-xs">'+esc2(s.template||'')+'</td><td><span style="padding:1px 8px;border-radius:9999px;font-size:11px;'+tone(s)+'" title="'+esc2(s.detail||'')+'">'+label(s)+'</span></td><td class="text-right"><button class="btn btn-sm btn-ghost" data-reset="'+esc2(s.to)+'" title="Mail this customer a fresh password-reset link">Send reset</button></td></tr>').join('')
       +'</tbody></table>'
       +'<p class="text-xs text-gray-400 mt-2">A customer who never received their credentials mail cannot use &ldquo;forgot password&rdquo; &mdash; that mail fails the same way. <strong>Send reset</strong> mints a fresh link and mails it through the same sender, so branding and the reserved-address withhold behave identically.</p>'
       +'<p id="esendresetresult" class="text-xs mt-1"></p>'
-      +'<p class="text-xs text-gray-400 mt-2">Reserved/test addresses (the fleet\'s own probes) are not listed here &mdash; '+(sd.withheld_7d||0)+' withheld in the last 7 days, and none of them were attempts.</p>'
+      +'<p class="text-xs text-gray-400 mt-2">Reserved/test addresses (the fleet\'s own probes) are not listed here &mdash; '+(sd.withheld_7d||0)+' withheld in the last 7 days, and none of them were attempts. A refusal for an address on the do-not-mail list IS listed, because that is a real person to act on &mdash; '+(sd.opt_out_7d||0)+' in the last 7 days.</p>'
       +'<div class="mt-3 flex gap-2 items-center"><input id="esendresetaddr" type="email" placeholder="customer@company.com" style="max-width:280px;padding:6px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"><button class="btn btn-sm btn-ghost" id="esendresetany">Send sign-in help</button></div>';
     // The remedy is NOT limited to the last 50 attempts (2026-10-31): the customer who needs it most
     // is the one whose credentials mail failed months ago, whose address is no longer in this window.

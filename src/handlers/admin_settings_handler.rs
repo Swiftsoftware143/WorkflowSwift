@@ -3164,11 +3164,17 @@ pub async fn test_sms_settings(
 /// one-line status: `withheld` = nothing was attempted (reserved/harness recipient), `failed` = the
 /// transport refused it, `sent` = the provider accepted it.
 ///
-/// THOSE `withheld` ROWS ARE NOT IN THE LIST (2026-10-23). Every fleet probe signup writes one, so the
-/// tail was 49/50 harness addresses when measured live on this app — the history could not answer the
-/// question it exists for ("did that customer ever get their password?") because real attempts had been
-/// pushed out of the window by rows that were never sends. The tail now lists real attempts only, and
-/// `withheld_7d` counts the harness rows that are not shown, so nothing is silently dropped.
+/// THOSE `withheld` ROWS ARE NOT IN THE LIST (2026-10-23), with one deliberate exception (2026-12-07).
+/// Every fleet probe signup writes one, so the tail was 49/50 harness addresses when measured live on
+/// this app — the history could not answer the question it exists for ("did that customer ever get
+/// their password?") because real attempts had been pushed out of the window by rows that were never
+/// sends. The tail now lists real attempts only, and `withheld_7d` counts the harness rows that are
+/// not shown, so nothing is silently dropped.
+///
+/// A do-not-mail refusal is DIFFERENT and IS shown: it is a non-send for a REAL recipient (the
+/// customer who unsubscribed, or whose address hard-bounced onto the list), so the query re-admits
+/// `withheld` rows whose `detail` names the do-not-mail list. `opt_out_7d` counts those separately so
+/// the operator can tell a probe (invisible, counted in `withheld_7d`) from a person to act on.
 pub async fn email_log(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -3176,14 +3182,26 @@ pub async fn email_log(
     require_admin(&claims)?;
     let rows = sqlx::query(
         "SELECT to_email, template, status, detail, created_at FROM email_send_log \
-         WHERE status <> 'withheld' ORDER BY created_at DESC LIMIT 50",
+         WHERE status <> 'withheld' OR COALESCE(detail, '') LIKE '%do-not-mail list%' \
+         ORDER BY created_at DESC LIMIT 50",
     )
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
     let withheld: i64 = sqlx::query_scalar(
         "SELECT COUNT(*)::bigint FROM email_send_log \
-          WHERE status = 'withheld' AND created_at > NOW() - INTERVAL '7 days'",
+          WHERE status = 'withheld' \
+            AND COALESCE(detail, '') NOT LIKE '%do-not-mail list%' \
+            AND created_at > NOW() - INTERVAL '7 days'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
+    let opt_out: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::bigint FROM email_send_log \
+          WHERE status = 'withheld' \
+            AND COALESCE(detail, '') LIKE '%do-not-mail list%' \
+            AND created_at > NOW() - INTERVAL '7 days'",
     )
     .fetch_one(&state.db)
     .await
@@ -3200,7 +3218,11 @@ pub async fn email_log(
             })
         })
         .collect();
-    Ok(Json(json!({ "sends": sends, "withheld_7d": withheld })))
+    Ok(Json(json!({
+        "sends": sends,
+        "withheld_7d": withheld,
+        "opt_out_7d": opt_out,
+    })))
 }
 
 /// `POST /api/v1/admin/email-log/send-reset` — the operator's "this customer never got in" action.
