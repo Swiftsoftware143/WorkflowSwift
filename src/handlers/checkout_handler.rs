@@ -472,7 +472,10 @@ pub async fn test_payment_provider(
     }
 
     let masked = crate::handlers::provider_keys_handler::mask_key(&key);
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
 
     if provider == "paypal" {
         // The same first call `create_paypal_session` makes — and the credential IS what it checks
@@ -1817,7 +1820,10 @@ async fn create_stripe_session(
     cancel_url: &str,
     metadata: &serde_json::Value,
 ) -> Result<serde_json::Value, AppError> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
 
     // Stripe expects amount in cents
     let amount_cents = (amount * 100.0).round() as u64;
@@ -1916,7 +1922,10 @@ async fn create_paypal_session(
     cancel_url: &str,
     _metadata: &serde_json::Value,
 ) -> Result<serde_json::Value, AppError> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
 
     // PayPal requires an access token first
     let token_resp = client

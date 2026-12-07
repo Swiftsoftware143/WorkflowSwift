@@ -1566,7 +1566,10 @@ async fn walk(
                         n8n_url.trim_end_matches('/'),
                         wf_id
                     );
-                    let client = reqwest::Client::new();
+                    let client = reqwest::Client::builder()
+                        .timeout(std::time::Duration::from_secs(30))
+                        .build()
+                        .expect("http client");
                     let mut req = client.post(&webhook_url).json(&n8n_payload);
                     if !n8n_api_key.is_empty() {
                         req = req.header("X-API-Key", n8n_api_key);

@@ -115,7 +115,10 @@ impl EmailProvider for MailgunProvider {
             form.push(("bcc".into(), bcc.join(",")));
         }
 
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .expect("http client");
         let url = format!("{}/v3/{}/messages", base_url, config.domain);
 
         // NO inline image: the form-urlencoded body is what this provider has always taken.
