@@ -406,3 +406,18 @@ fn short(text: &str) -> String {
         clipped
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// §9.3 "signature verifies": the signature is standard HMAC-SHA256 (RFC 4231 Test Case 2), so a
+    /// receiver that verifies `sha256=HMAC-SHA256(body, secret)` will accept our webhook as really us.
+    #[test]
+    fn signature_is_standard_hmac_sha256() {
+        // key = "Jefe", data = "what do ya want for nothing?" -> RFC 4231 TC2 digest.
+        let sig = super::sign_hmac("Jefe", b"what do ya want for nothing?");
+        assert_eq!(
+            sig,
+            "sha256=5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+    }
+}
