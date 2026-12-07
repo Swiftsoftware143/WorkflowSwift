@@ -259,8 +259,9 @@ async fn deliver(state: &AppState, job: &Job) -> (bool, Option<i32>, String) {
     }
 }
 
-/// Deliver through the existing integration-target path (provider auth, target-row or account key).
-/// `forward_dispatch` does one attempt; the worker's retry ladder wraps it.
+/// Deliver through the integration-target path. A RAW-WEBHOOK target (`webhook_url` set, no provider
+/// preset) is contract §6B: POST the signed envelope to the customer URL. A provider target goes
+/// through `forward_dispatch` with the provider's own auth. One attempt each; the retry ladder wraps.
 async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Option<i32>, String) {
     let Some(target_id) = job.target_id else {
         return (
@@ -269,6 +270,36 @@ async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Optio
             "No integration target on this delivery.".into(),
         );
     };
+    let row: Option<(String, Option<String>)> = match sqlx::query_as(
+        "SELECT COALESCE(webhook_url, ''), provider_preset \
+               FROM integration_targets WHERE id = $1 AND aid = $2 AND is_active = true",
+    )
+    .bind(target_id)
+    .bind(job.aid)
+    .fetch_optional(&state.db)
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => return (false, None, format!("DB error reading the target: {e}")),
+    };
+    let (webhook_url, preset) = match row {
+        Some(r) => r,
+        None => {
+            return (
+                false,
+                None,
+                "Integration target not found or inactive".into(),
+            )
+        }
+    };
+
+    // Raw webhook (§6B): the signed envelope is the payload, and the signature is how the receiver
+    // knows it is really us. No provider auth is injected.
+    if !webhook_url.is_empty() && preset.is_none() {
+        let outcome = post_signed_envelope(state, job.aid, &webhook_url, &job.payload).await;
+        return record_outcome(state, target_id, job, outcome).await;
+    }
+
     let body = match job.dispatch.clone() {
         Some(b) => b,
         None => job
@@ -305,10 +336,18 @@ async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Optio
             }
             Err(e) => (false, None, e),
         };
+    record_outcome(state, target_id, job, outcome).await
+}
 
-    // Record the attempt against the target's daily quota — the row `check_daily_limit` reads on the
-    // next enqueue — so the async move in B1/B2 does not silently disable the daily cap. Best effort:
-    // a lost log row degrades the limiter to "one free call", never fails a delivery that happened.
+/// Record one attempt against the target's daily quota — the row `check_daily_limit` reads on the
+/// next enqueue — so the async move in B1/B2 does not silently disable the daily cap. Best effort: a
+/// lost log row degrades the limiter to "one free call", never fails a delivery that happened.
+async fn record_outcome(
+    state: &AppState,
+    target_id: Uuid,
+    job: &Job,
+    outcome: (bool, Option<i32>, String),
+) -> (bool, Option<i32>, String) {
     let (ok, code, error) = &outcome;
     crate::security::webhook_security::record_delivery(
         &state.db,
@@ -330,14 +369,18 @@ async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Optio
         },
     )
     .await;
-
     outcome
 }
 
 /// POST the envelope to a customer URL with the HMAC signature (§6B). This is what Zapier/Make catch,
 /// and the signature is how the receiver knows it is really us.
-async fn deliver_webhook(state: &AppState, job: &Job) -> (bool, Option<i32>, String) {
-    let body = match serde_json::to_vec(&job.payload) {
+async fn post_signed_envelope(
+    state: &AppState,
+    aid: Uuid,
+    url: &str,
+    envelope: &Value,
+) -> (bool, Option<i32>, String) {
+    let body = match serde_json::to_vec(envelope) {
         Ok(b) => b,
         Err(e) => {
             return (
@@ -347,7 +390,7 @@ async fn deliver_webhook(state: &AppState, job: &Job) -> (bool, Option<i32>, Str
             )
         }
     };
-    let secret = match ensure_workspace_secret(state, job.aid).await {
+    let secret = match ensure_workspace_secret(state, aid).await {
         Ok(s) => s,
         Err(e) => {
             return (
@@ -366,7 +409,7 @@ async fn deliver_webhook(state: &AppState, job: &Job) -> (bool, Option<i32>, Str
     };
     let signature = sign_hmac(&secret, &body);
     match client
-        .post(&job.destination)
+        .post(url)
         .header("Content-Type", "application/json")
         .header("X-Event-Signature", &signature)
         .body(body)
@@ -386,12 +429,13 @@ async fn deliver_webhook(state: &AppState, job: &Job) -> (bool, Option<i32>, Str
                 )
             }
         }
-        Err(e) => (
-            false,
-            None,
-            format!("Could not reach {}: {e}", job.destination),
-        ),
+        Err(e) => (false, None, format!("Could not reach {url}: {e}")),
     }
+}
+
+/// The generic `webhook` kind: post the envelope to the job's recorded destination, signed (§6B).
+async fn deliver_webhook(state: &AppState, job: &Job) -> (bool, Option<i32>, String) {
+    post_signed_envelope(state, job.aid, &job.destination, &job.payload).await
 }
 
 /// One line of somebody else's error text, never a pasted body.
