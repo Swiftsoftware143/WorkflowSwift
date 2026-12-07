@@ -2,7 +2,6 @@
 use crate::auth::models::Claims;
 use crate::error::{ApiResult, AppError};
 use crate::handlers::coreswift_external::{spawn_lead_push, CapturedLead};
-use crate::security::email_addr;
 use crate::state::AppState;
 use axum::{
     extract::{Path, Query, State},
@@ -141,19 +140,29 @@ pub async fn create(
     Json(b): Json<CreateInput>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    // A lead with no name is not a lead. `name` is a required struct field, but an empty or
-    // whitespace-only string satisfies serde while writing a row every list then renders as an
-    // empty cell — measured live 2026-10-17: POST /api/v1/leads {"name":""} answered 201 and stored
-    // the blank row. Refuse it at the door, the same way tickets_handler refuses a blank subject.
-    let name = b.name.trim();
-    if name.is_empty() {
-        return Err(AppError::Validation("name is required".into()));
-    }
-    // A lead's address is a REAL send target (export, campaign steps): `not-an-email` stored here
-    // becomes a guaranteed bounce against the sending domain later. Empty stays legal.
-    if let Some(email) = b.email.as_deref() {
-        email_addr::check_lead_address(email).map_err(AppError::Validation)?;
-    }
+    // Lead-capture input contract v1 (fleet constant): the five standard fields are validated
+    // server-side with the fleet sentences, and stored normalised (trim → collapse whitespace →
+    // strip control; email lower-cased; phone kept as +digits). A bad value is a 422, never a 500,
+    // never a silent save.
+    let name = crate::lead_input::validate_name(&b.name).map_err(AppError::Validation)?;
+    let email = match b.email.as_deref() {
+        Some(e) if !e.trim().is_empty() => {
+            Some(crate::lead_input::validate_email(e).map_err(AppError::Validation)?)
+        }
+        _ => None,
+    };
+    let phone = match b.phone.as_deref() {
+        Some(p) if !p.trim().is_empty() => {
+            Some(crate::lead_input::validate_phone(p).map_err(AppError::Validation)?)
+        }
+        _ => None,
+    };
+    let company = match b.company.as_deref() {
+        Some(c) if !c.trim().is_empty() => {
+            Some(crate::lead_input::validate_business_name(c).map_err(AppError::Validation)?)
+        }
+        _ => None,
+    };
     validate_custom_fields(&b.custom_fields)?;
     let id = Uuid::new_v4();
     let custom_fields = b
@@ -161,7 +170,7 @@ pub async fn create(
         .clone()
         .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
     sqlx::query("INSERT INTO leads (id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
-        .bind(id).bind(aid).bind(name).bind(&b.email).bind(&b.phone).bind(&b.company)
+        .bind(id).bind(aid).bind(&name).bind(&email).bind(&phone).bind(&company)
         .bind(&b.status).bind(&b.source).bind(b.surface_id).bind(b.workflow_id).bind(&b.notes)
         .bind(&custom_fields)
         .execute(&state.db).await?;
@@ -175,10 +184,10 @@ pub async fn create(
     // account's own BYOK key, and is fire-and-forget so a missing/slow/broken hub never fails the
     // capture. The outcome is recorded on the lead; a failure is queued for the retry worker.
     let lead_for_push = CapturedLead::from_name(
-        &b.name,
-        b.email.clone(),
-        b.phone.clone(),
-        b.company.clone(),
+        &name,
+        email.clone(),
+        phone.clone(),
+        company.clone(),
         b.source.clone(),
     )
     .with_custom_fields(b.custom_fields.clone());
@@ -225,8 +234,24 @@ pub async fn update(
     // lead_handler.rs:592) does the same. Re-checking the row's existing value would make an
     // unrelated edit (notes, status) fail on a lead captured before this guard existed, while
     // changing nothing about what the UPDATE stores: the address is COALESCE'd from the row.
+    // Lead-capture contract v1: phone, name and company now get the same 422 refusal the email
+    // already had — a letter in the phone box, an over-long name, or a 201-char company is a
+    // bad value, never a silent save.
     if let Some(email) = b.email.as_deref() {
-        email_addr::check_lead_address(email).map_err(AppError::Validation)?;
+        if !email.trim().is_empty() {
+            crate::lead_input::validate_email(email).map_err(AppError::Validation)?;
+        }
+    }
+    if let Some(phone) = b.phone.as_deref() {
+        if !phone.trim().is_empty() {
+            crate::lead_input::validate_phone(phone).map_err(AppError::Validation)?;
+        }
+    }
+    if let Some(name) = b.name.as_deref() {
+        crate::lead_input::validate_name(name).map_err(AppError::Validation)?;
+    }
+    if let Some(company) = b.company.as_deref() {
+        crate::lead_input::validate_business_name(company).map_err(AppError::Validation)?;
     }
     validate_custom_fields(&b.custom_fields)?;
     sqlx::query(UPD)

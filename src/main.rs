@@ -28,6 +28,7 @@ mod image_store;
 // Fleet-canonical integration schema describe endpoint (shared byte-for-byte
 // across sibling apps; the per-app config is `SCHEMA` below).
 mod integration_schema;
+mod lead_input;
 // The product's own MCP door (kanban t_6364d995) — POST /mcp, built on the shared `mcp-door` crate.
 mod mcp;
 mod models;
