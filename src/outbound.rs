@@ -277,33 +277,61 @@ async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Optio
             .cloned()
             .unwrap_or_else(|| json!({})),
     };
-    match crate::handlers::integration_dispatch_handler::forward_dispatch(
-        &state.db, target_id, job.aid, &body,
-    )
-    .await
-    {
-        Ok(result) => {
-            let code = result
-                .get("status")
-                .and_then(Value::as_u64)
-                .map(|s| s as i32);
-            if code.is_some_and(|c| (200..300).contains(&c)) {
-                (true, code, String::new())
-            } else {
-                (
-                    false,
-                    code,
-                    format!(
-                        "The destination answered {}: {}",
-                        code.map(|c| c.to_string())
-                            .unwrap_or_else(|| "no status".into()),
-                        short(result.get("body").and_then(Value::as_str).unwrap_or(""))
-                    ),
-                )
+    let outcome: (bool, Option<i32>, String) =
+        match crate::handlers::integration_dispatch_handler::forward_dispatch(
+            &state.db, target_id, job.aid, &body,
+        )
+        .await
+        {
+            Ok(result) => {
+                let code = result
+                    .get("status")
+                    .and_then(Value::as_u64)
+                    .map(|s| s as i32);
+                if code.is_some_and(|c| (200..300).contains(&c)) {
+                    (true, code, String::new())
+                } else {
+                    (
+                        false,
+                        code,
+                        format!(
+                            "The destination answered {}: {}",
+                            code.map(|c| c.to_string())
+                                .unwrap_or_else(|| "no status".into()),
+                            short(result.get("body").and_then(Value::as_str).unwrap_or(""))
+                        ),
+                    )
+                }
             }
-        }
-        Err(e) => (false, None, e),
-    }
+            Err(e) => (false, None, e),
+        };
+
+    // Record the attempt against the target's daily quota — the row `check_daily_limit` reads on the
+    // next enqueue — so the async move in B1/B2 does not silently disable the daily cap. Best effort:
+    // a lost log row degrades the limiter to "one free call", never fails a delivery that happened.
+    let (ok, code, error) = &outcome;
+    crate::security::webhook_security::record_delivery(
+        &state.db,
+        &target_id,
+        &job.aid,
+        &job.destination,
+        if *ok {
+            "success"
+        } else if code.is_some() {
+            "rejected"
+        } else {
+            "failed"
+        },
+        *code,
+        if error.is_empty() {
+            None
+        } else {
+            Some(error.as_str())
+        },
+    )
+    .await;
+
+    outcome
 }
 
 /// POST the envelope to a customer URL with the HMAC signature (§6B). This is what Zapier/Make catch,
