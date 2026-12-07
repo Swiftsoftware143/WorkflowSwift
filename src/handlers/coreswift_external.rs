@@ -868,11 +868,15 @@ async fn enqueue_push(
     delay_secs: i64,
 ) {
     let reason: String = error.chars().take(500).collect();
+    // Outbound contract §2: mint the idempotency key when the delivery event is queued, so a
+    // re-enqueue of the same failure can never mint two deliveries (the UNIQUE column enforces it).
+    let event_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO coreswift_push_queue (aid, payload, last_error, next_retry_at, lead_id) \
-         VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5)",
+        "INSERT INTO coreswift_push_queue (aid, event_id, payload, last_error, next_retry_at, lead_id) \
+         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6)",
     )
     .bind(aid)
+    .bind(event_id)
     .bind(body)
     .bind(&reason)
     .bind(delay_secs as f64)
