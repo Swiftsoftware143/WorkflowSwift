@@ -1350,7 +1350,322 @@ pub fn registry(pool: PgPool) -> Registry {
         },
     );
 
+    // ── TEMPLATE LIBRARY (kanban t_e923a89b) ───────────────────────────────────────────────────
+    //
+    // The account's own editable copies and the plan gate over them. Two reads and two writes, the
+    // same four operations the REST door and the console use. The gate is computed from
+    // `plan_tiers.sort_order` (free 0 … enterprise 3) against the template's `min_tier_slug`; a
+    // template above the caller's tier is LISTED (so a person can see what the bigger plan adds) and
+    // any write on it is refused with the sentence, never with a silent empty result.
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_list_my_templates",
+            "List this account's OWN editable template copies, newest plan tier first: \
+             { count, items: [{ id, name, description, category, version, is_edited, steps, \
+             above_plan }] }. `steps` is the whole step list the copy will install. Editing a copy \
+             here never changes the shared library or another account. Read-only.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(list_schema(json!({}))),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let limit = ctx.limit(args.get("limit"), 25, 100);
+                let row: Value = sqlx::query_scalar(
+                    "select json_build_object('count', json_array_length(a.items), 'items', a.items) \
+                     from ( \
+                       select coalesce(json_agg(json_build_object( \
+                           'id', c.id, 'name', c.name, 'description', c.description, \
+                           'category', c.category, 'version', c.version, \
+                           'is_edited', c.is_edited, \
+                           'steps', coalesce(c.definition->'steps', '[]'::json), \
+                           'above_plan', coalesce(mt.sort_order, 2147483647) > \
+                               (select coalesce(pt.sort_order, 0) from accounts ac \
+                                  left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                  left join plan_tiers pt on pt.id = ap.plan_id \
+                                 where ac.id::text = any($2::text[]) limit 1) \
+                         ) order by c.name), '[]'::json) as items \
+                       from ( \
+                         select * from account_templates \
+                          where aid::text = any($2::text[]) \
+                          order by name limit $1 \
+                       ) c \
+                       left join workflow_templates t on t.id = c.source_template_id \
+                       left join plan_tiers mt on mt.slug = t.min_tier_slug \
+                     ) a",
+                )
+                .bind(limit)
+                .bind(scope_ids(&ctx))
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("list_my_templates: {e}")))?;
+                Ok(row)
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_list_template_library",
+            "List the shared template library with the plan gate spoken aloud: { plan: {slug,name,rank}, \
+             count, items: [{ id, name, description, min_tier_slug, min_tier_name, required_rank, \
+             locked, lock_reason, my_template_id, steps_count }] }. A locked row is still listed — \
+             its `lock_reason` is the sentence the write door refuses with. Read-only.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(list_schema(json!({}))),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let limit = ctx.limit(args.get("limit"), 25, 100);
+                let plan: Value = sqlx::query_scalar(
+                    "select json_build_object('slug', coalesce(pt.slug,'free'), \
+                                               'name', coalesce(pt.name,'Free'), \
+                                               'rank', coalesce(pt.sort_order, 0)) \
+                       from accounts ac \
+                       left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                       left join plan_tiers pt on pt.id = ap.plan_id \
+                      where ac.id::text = any($1::text[]) \
+                      order by pt.sort_order desc nulls last limit 1",
+                )
+                .bind(scope_ids(&ctx))
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("template_library_plan: {e}")))?
+                .unwrap_or_else(|| json!({ "slug": "free", "name": "Free", "rank": 0 }));
+
+                let items: Value = sqlx::query_scalar(
+                    "select coalesce(json_agg(json_build_object( \
+                         'id', t.id, 'name', t.name, 'description', t.description, \
+                         'min_tier_slug', t.min_tier_slug, 'min_tier_name', mt.name, \
+                         'required_rank', coalesce(mt.sort_order, 2147483647), \
+                         'my_template_id', c.id, \
+                         'steps_count', (select count(*) from workflow_template_steps s \
+                                          where s.template_id = t.id) \
+                       ) order by coalesce(mt.sort_order, 2147483647), t.name), '[]'::json) \
+                     from ( \
+                       select * from workflow_templates \
+                        where aid is null and is_public = true and coalesce(is_active, true) \
+                        order by name limit $1 \
+                     ) t \
+                     left join plan_tiers mt on mt.slug = t.min_tier_slug \
+                     left join account_templates c on c.aid::text = any($2::text[]) \
+                          and c.source_template_id = t.id",
+                )
+                .bind(limit)
+                .bind(scope_ids(&ctx))
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("template_library_items: {e}")))?;
+
+                let rank = items_rank(&plan);
+                let decorated = decorate_library(items, rank, &plan);
+                Ok(json!({
+                    "plan": plan,
+                    "count": decorated.as_array().map(|a| a.len()).unwrap_or(0),
+                    "items": decorated,
+                }))
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::write(
+            "workflowswift_update_my_template",
+            "Edit ONE of this account's own template copies by id: `name`, `description` and/or \
+             `steps` (the whole step list, each { step_type, name, description, sort_order, config }). \
+             Saving bumps the copy's version and records it in version history. The shared library \
+             and every other account are untouched. A copy that belongs to a bigger plan is refused \
+             with the sentence that says which plan it needs. Returns { id, version, count }.",
+        )
+        .min_role(Role::Workspace)
+        .schema(id_plus_schema(json!({
+            "name": prop("string", "Template name (1-255 characters)."),
+            "description": prop("string", "Description."),
+            "steps": prop("array", "The whole step list; each item is an object with step_type, name, description, sort_order and config."),
+        }))),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let id = ctx.uuid_arg(&args, "id")?;
+                let scoped = scope_ids(&ctx);
+
+                let gate: Option<(i32, String, Option<String>, String)> = sqlx::query_as(
+                    "select coalesce(mt.sort_order, 2147483647), c.name, mt.name, \
+                            coalesce((select pt.name from accounts ac \
+                                        left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                        left join plan_tiers pt on pt.id = ap.plan_id \
+                                       where ac.id::text = any($2::text[]) limit 1), 'Free') \
+                       from account_templates c \
+                       left join workflow_templates t on t.id = c.source_template_id \
+                       left join plan_tiers mt on mt.slug = t.min_tier_slug \
+                      where c.id = $1 and c.aid::text = any($2::text[])",
+                )
+                .bind(id)
+                .bind(&scoped)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("update_my_template_gate: {e}")))?;
+                let Some((required_rank, template_name, tier_name, plan_name)) = gate else {
+                    return Err(ToolError::NotFound);
+                };
+                let plan_rank: i32 = sqlx::query_scalar(
+                    "select coalesce(max(pt.sort_order), 0) from accounts ac \
+                       left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                       left join plan_tiers pt on pt.id = ap.plan_id \
+                      where ac.id::text = any($1::text[])",
+                )
+                .bind(&scoped)
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("update_my_template_rank: {e}")))?;
+                if required_rank > plan_rank {
+                    return Err(ToolError::Forbidden(format!(
+                        "{template_name} is a {} template. This account is on the {plan_name} plan — \
+                         upgrade to {} to use it.",
+                        tier_name.clone().unwrap_or_else(|| "higher".to_string()),
+                        tier_name.unwrap_or_else(|| "that plan".to_string())
+                    )));
+                }
+
+                let steps = args.get("steps").cloned();
+                let version: Option<i32> = sqlx::query_scalar(
+                    "update account_templates c set \
+                       name = coalesce($3, c.name), \
+                       description = coalesce($4, c.description), \
+                       definition = case when $5::jsonb is null then c.definition \
+                                         else jsonb_build_object('schema_version', 1, 'steps', $5::jsonb) end, \
+                       version = c.version + 1, \
+                       is_edited = true, \
+                       updated_at = now() \
+                     where c.id = $1 and c.aid::text = any($2::text[]) \
+                       and ($5::jsonb is null or (jsonb_typeof($5::jsonb) = 'array' and jsonb_array_length($5::jsonb) > 0)) \
+                     returning c.version",
+                )
+                .bind(id)
+                .bind(&scoped)
+                .bind(opt_str(&args, "name"))
+                .bind(opt_str(&args, "description"))
+                .bind(steps)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("update_my_template: {e}")))?;
+                let version = version.ok_or_else(|| {
+                    ToolError::Invalid(
+                        "`steps` must be a non-empty list of steps, or left out.".to_string(),
+                    )
+                })?;
+                Ok(json!({ "id": id.to_string(), "version": version, "count": 1 }))
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::write(
+            "workflowswift_reset_my_template",
+            "Reset ONE of this account's own template copies back to the shared library version: the \
+             copy's name, description and whole step list are replaced and its version is bumped. A \
+             copy that belongs to a bigger plan is refused with the sentence that says which plan it \
+             needs. Returns { id, version, count }. The library row itself is never written.",
+        )
+        .min_role(Role::Workspace)
+        .schema(id_schema()),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let id = ctx.uuid_arg(&args, "id")?;
+                let version: Option<i32> = sqlx::query_scalar(
+                    "update account_templates c set \
+                       name = t.name, description = t.description, \
+                       category = coalesce(nullif(t.category, ''), 'general'), \
+                       tags = coalesce(t.tags, '[]'::jsonb), icon = t.icon, \
+                       definition = jsonb_build_object('schema_version', 1, 'steps', coalesce(( \
+                           select jsonb_agg(jsonb_build_object( \
+                                      'step_type', s.step_type, 'name', s.name, \
+                                      'description', s.description, 'sort_order', s.sort_order, \
+                                      'config', s.config) order by s.sort_order) \
+                             from workflow_template_steps s where s.template_id = t.id), '[]'::jsonb)), \
+                       version = c.version + 1, is_edited = false, updated_at = now() \
+                     from workflow_templates t \
+                     where c.id = $1 and c.aid::text = any($2::text[]) and t.id = c.source_template_id \
+                       and coalesce((select mt.sort_order from plan_tiers mt where mt.slug = t.min_tier_slug), 2147483647) \
+                           <= (select coalesce(max(pt.sort_order), 0) from accounts ac \
+                                 left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                 left join plan_tiers pt on pt.id = ap.plan_id \
+                                where ac.id::text = any($2::text[])) \
+                     returning c.version",
+                )
+                .bind(id)
+                .bind(scope_ids(&ctx))
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("reset_my_template: {e}")))?;
+                let version = version.ok_or(ToolError::NotFound)?;
+                Ok(json!({ "id": id.to_string(), "version": version, "count": 1 }))
+            })
+        },
+    );
+
     reg
+}
+
+/// The caller's plan rank out of the `plan` object a tool assembled.
+fn items_rank(plan: &Value) -> i32 {
+    plan.get("rank").and_then(|v| v.as_i64()).unwrap_or(0) as i32
+}
+
+/// Add `locked` and `lock_reason` to each library row: the gate is spoken, never silent.
+fn decorate_library(items: Value, plan_rank: i32, plan: &Value) -> Value {
+    let plan_name = plan
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Free")
+        .to_string();
+    let decorated: Vec<Value> = items
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .map(|row| {
+                    let mut row = row.clone();
+                    let required = row
+                        .get("required_rank")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(i64::from(i32::MAX)) as i32;
+                    let tier_name = row
+                        .get("min_tier_name")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let name = row
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("This template")
+                        .to_string();
+                    let locked = required > plan_rank;
+                    if let Some(obj) = row.as_object_mut() {
+                        obj.insert("locked".into(), json!(locked));
+                        obj.insert(
+                            "lock_reason".into(),
+                            if locked {
+                                json!(format!(
+                                    "{name} is a {} template. This account is on the {plan_name} plan — upgrade to {} to use it.",
+                                    tier_name.clone().unwrap_or_else(|| "higher".to_string()),
+                                    tier_name.unwrap_or_else(|| "that plan".to_string())
+                                ))
+                            } else {
+                                Value::Null
+                            },
+                        );
+                    }
+                    row
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!(decorated)
 }
 
 #[cfg(test)]
@@ -1378,8 +1693,10 @@ mod tests {
             "workflowswift_list_dashboards",
             "workflowswift_list_integrations",
             "workflowswift_list_invoices",
+            "workflowswift_list_my_templates",
             "workflowswift_list_runs",
             "workflowswift_list_templates",
+            "workflowswift_list_template_library",
             "workflowswift_list_triggers",
             "workflowswift_list_workflows",
         ];
@@ -1394,8 +1711,10 @@ mod tests {
             "workflowswift_create_tag",
             "workflowswift_create_template",
             "workflowswift_create_workflow",
+            "workflowswift_reset_my_template",
             "workflowswift_update_client",
             "workflowswift_update_dashboard",
+            "workflowswift_update_my_template",
             "workflowswift_update_tag",
             "workflowswift_update_template",
             "workflowswift_update_workflow",

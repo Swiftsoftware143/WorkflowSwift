@@ -1331,3 +1331,57 @@ function renderAdminCreditPacks(c){
   const CP_FIELDS=['name','credits','price','is_active'];
   renderCRUD(c.querySelector('#cpdata'),'credit-packs','Credit Pack',CP_FIELDS,{list:'/admin/credit-packages',create:'/admin/credit-packages',del:'/admin/credit-packages',ints:['credits']},CP_FIELDS);
 }
+
+// ===== TEMPLATE LIBRARY (kanban t_e923a89b) =====
+// The operator's view of the same rows the customer sees: the shared library (one row per template,
+// with the PLAN TIER it needs and how many accounts hold a copy), and one row per account showing
+// what it already holds. Both controls are data changes — no deploy — because templates are records
+// (migration 144): `min_tier_slug` is what the provisioning function compares against the account's
+// tier rank, and "Add missing" runs the same function the signup and plan-change triggers run.
+function renderAdminTemplateLibrary(c){
+  c.innerHTML='<div class="card"><h2 class="text-xl font-bold mb-2">Template Library</h2>'
+    +'<p class="text-xs text-gray-500 mb-3">Every account is pre-populated with the templates its plan tier allows, as its own editable copy — on creation, and again on every plan change. A template needs a tier here; lowering it hands the template to the accounts that now qualify the moment you save, and no existing copy is ever changed. <strong>Add missing</strong> re-runs the same provisioning for one account.</p>'
+    +'<div id="tlib-status" class="text-xs mb-3"></div>'
+    +'<h3 class="font-semibold mb-2">The library</h3><div id="tlib-library" class="text-sm text-gray-500">Loading…</div>'
+    +'<h3 class="font-semibold mt-6 mb-2">Accounts</h3><div id="tlib-accounts" class="text-sm text-gray-500">Loading…</div></div>';
+  const esc=(x)=>String(x==null?'':x).replace(/[<>&"]/g,ch=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[ch]));
+  const status=(msg,err)=>{const el=c.querySelector('#tlib-status');if(el){el.style.color=err?'#b91c1c':'#166534';el.textContent=msg||'';}};
+
+  const load=async()=>{
+    const d=await api('/admin/template-library');
+    if(!d){status(LAST_ERR||'Could not read the library',true);return;}
+    const tiers=d.tiers||[];
+    const lib=d.library||[];
+    c.querySelector('#tlib-library').innerHTML='<table class="table w-full"><thead><tr>'
+      +'<th>Template</th><th>Needs plan</th><th>Steps</th><th>Accounts holding it</th><th>Edited copies</th></tr></thead><tbody>'
+      +lib.map(t=>'<tr><td><strong>'+esc(t.name)+'</strong>'+(t.library_key?'<br><span class="text-xs text-gray-400">'+esc(t.library_key)+'</span>':'')+'</td>'
+        +'<td><select data-tier-for="'+esc(t.id)+'">'+tiers.map(tr=>'<option value="'+esc(tr.slug)+'"'+(tr.slug===t.min_tier_slug?' selected':'')+'>'+esc(tr.name)+'</option>').join('')+'</select>'
+        +(t.tier_known?'':'<div class="text-xs" style="color:#b91c1c">unknown tier — nobody receives this</div>')+'</td>'
+        +'<td>'+Number(t.steps||0)+'</td><td>'+Number(t.installed_count||0)+'</td><td>'+Number(t.edited_count||0)+'</td></tr>').join('')
+      +'</tbody></table>';
+    c.querySelectorAll('[data-tier-for]').forEach(sel=>sel.addEventListener('change',async()=>{
+      const id=sel.getAttribute('data-tier-for');
+      status('Saving…');
+      const r=await api('/admin/template-library/'+id,{method:'PUT',body:JSON.stringify({min_tier_slug:sel.value})});
+      if(!r){status(LAST_ERR||'Could not change that tier',true);return;}
+      status(r.message||'Saved');
+      load();
+    }));
+    const accts=d.accounts||[];
+    c.querySelector('#tlib-accounts').innerHTML='<table class="table w-full"><thead><tr>'
+      +'<th>Account</th><th>Plan</th><th>Templates held</th><th></th></tr></thead><tbody>'
+      +accts.map(a=>'<tr><td>'+esc(a.name)+'<br><span class="text-xs text-gray-400">'+esc(a.account_slug)+'</span></td>'
+        +'<td>'+esc(a.plan_name)+'</td><td>'+Number(a.template_count||0)+'</td>'
+        +'<td><button class="btn btn-sm btn-outline" data-provision="'+esc(a.id)+'" data-name="'+esc(a.name)+'">Add missing</button></td></tr>').join('')
+      +'</tbody></table>';
+    c.querySelectorAll('[data-provision]').forEach(b=>b.addEventListener('click',async()=>{
+      b.disabled=true;
+      const r=await api('/admin/accounts/'+b.getAttribute('data-provision')+'/template-library/provision',{method:'POST',body:'{}'});
+      b.disabled=false;
+      if(!r){status(LAST_ERR||'Could not add the missing templates',true);return;}
+      status(r.message||'Done');
+      load();
+    }));
+  };
+  load();
+}

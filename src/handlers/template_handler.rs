@@ -338,6 +338,25 @@ fn assert_template_step_runnable(
     super::workflow_handler::assert_ai_provider_ok(step_type, config)
 }
 
+/// Validate the steps of an ACCOUNT'S OWN template copy before it is installed as a workflow
+/// (kanban t_e923a89b). A copy carries its steps as JSONB, so it is a second door into
+/// `workflow_steps` — and it needs exactly the two rules the library install enforces: every step
+/// must be executable, and step 1 must be a Data Card.
+pub(crate) fn assert_template_copy_steps_runnable(
+    senders: &crate::notify::NotifySenders,
+    steps: &[TemplateStep],
+) -> Result<(), AppError> {
+    for step in steps {
+        assert_template_step_runnable(senders, &step.step_type, &step.name, &step.config)?;
+    }
+    let ordered: Vec<TemplateStepOrder> = steps
+        .iter()
+        .enumerate()
+        .map(|(position, step)| TemplateStepOrder::from_request(position, step))
+        .collect();
+    assert_template_opens_with_data_card(&ordered)
+}
+
 /// A template step in the order install would copy it into the new workflow.
 ///
 /// `sort_order` decides, exactly as it does for the workflow itself; the tiebreak only makes a tie

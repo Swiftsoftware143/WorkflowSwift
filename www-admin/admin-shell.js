@@ -395,7 +395,7 @@ const tabs=[
   {id:'support',label:'🎫 Support',subs:['Tickets']},
   {id:'profile',label:'👤 Profile & Account',subs:['My Profile','Team','Plans & Credits','Email Branding','Invoices','Payments','Checkout Sessions']},
   {id:'comms',label:'📧 Communications',subs:['Webhooks']},
-  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Credit Packs','Surfaces','Email Templates','Industry Sources','Site Config','Feedback']},
+  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Credit Packs','Surfaces','Email Templates','Template Library','Industry Sources','Site Config','Feedback']},
 ];
 
 function sidebar(){
@@ -596,6 +596,9 @@ function content(){
       ['name','template_type','subject','body','html_body','is_default'],
       '/admin/email-templates',
       ['name','template_type','subject','body','html_body','is_default']);
+    // The template LIBRARY (kanban t_e923a89b): the tier each template needs and what each
+    // account already holds. Both controls write data (migration 144), never code.
+    else if(s==='template-library')renderAdminTemplateLibrary(c);
     else if(s==='industry-sources')renderIndustrySources(c);
     else if(s==='site-config')renderSiteConfig(c);
     else if(s==='feedback')renderFeedback(c);

@@ -102,6 +102,28 @@ pub fn create_router(state: AppState) -> Router {
 
     // Resource sub-routers
 
+    // The template LIBRARY's customer door (kanban t_e923a89b): the account's own editable copies,
+    // and — one level up at `/template-library` — the whole library with the plan gate spoken
+    // aloud. `{id}` is the COPY id, never the library id, so a caller can never edit a library row.
+    let account_template_routes = Router::new()
+        .route(
+            "/",
+            get(handlers::account_template_handler::list_account_templates),
+        )
+        .route(
+            "/{id}",
+            get(handlers::account_template_handler::get_account_template)
+                .put(handlers::account_template_handler::update_account_template),
+        )
+        .route(
+            "/{id}/reset",
+            post(handlers::account_template_handler::reset_account_template),
+        )
+        .route(
+            "/{id}/install",
+            post(handlers::account_template_handler::install_account_template),
+        );
+
     let template_routes = Router::new()
         .route(
             "/",
@@ -969,6 +991,27 @@ pub fn create_router(state: AppState) -> Router {
             "/accounts/{id}/active",
             put(handlers::admin_settings_handler::admin_set_account_active),
         )
+        // ── The template LIBRARY (kanban t_e923a89b, David 2026-12-08) ──────────────────────
+        // Which PLAN TIER each library template needs, and how many accounts hold a copy of it.
+        // Template rows are records (migration 144), so changing a tier here is a data change and
+        // needs no deploy. PUT sets a state (idempotent), and the handler re-provisions every
+        // account in the same call, so lowering a tier hands the template to the accounts that now
+        // qualify without waiting for their next plan change.
+        .route(
+            "/template-library",
+            get(handlers::account_template_handler::admin_list_template_library),
+        )
+        .route(
+            "/template-library/{id}",
+            put(handlers::account_template_handler::admin_set_template_tier),
+        )
+        // The repair door: give ONE account whatever its current plan allows and it does not hold.
+        // Same function the signup and plan-change triggers call, so the operator's click and the
+        // automatic path can never disagree.
+        .route(
+            "/accounts/{aid}/template-library/provision",
+            post(handlers::account_template_handler::admin_provision_account_templates),
+        )
         // Email templates (admin-only CRUD)
         .route(
             "/email-templates",
@@ -1014,10 +1057,17 @@ pub fn create_router(state: AppState) -> Router {
         // 404 on this app alone. Same handler, same auth: an anonymous caller is still refused
         // 401 at the boundary, and `/auth/me/usage` stays in place for this app's console.
         .route("/me/usage", get(auth::get_usage))
+        // The template LIBRARY's read door: everything this account's plan allows, plus the locked
+        // entries WITH the sentence that says what plan they need (kanban t_e923a89b).
+        .route(
+            "/template-library",
+            get(handlers::account_template_handler::list_template_library),
+        )
         .nest("/accounts", account_routes)
         .nest("/users", user_routes)
         .nest("/notify", notify_routes)
         .nest("/templates", template_routes)
+        .nest("/account-templates", account_template_routes)
         .nest("/workflows", workflow_routes)
         .nest("/instances", instance_routes)
         .nest("/tags", tag_routes)

@@ -2,6 +2,7 @@
 const TemplatesView = () => {
   if (S.templates && S.templates.length && !S.loading) setTimeout(renderTplGrid,0);
   if (!S.templates && !S.loading) loadTemplates();
+  if (!S.myTemplates && !S.myLoading) loadMyTemplates();
   const slug = currentIndustrySlug();
   let indName=''; try { indName = currentIndustryName()||slug; } catch(e){ indName = slug; }
   const esc = (x) => String(x==null?'':x).replace(/[<>&"]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]));
@@ -14,6 +15,7 @@ const TemplatesView = () => {
         <button class="btn-outline text-sm" onClick=${()=>document.getElementById('tpl-import-input').click()}>Import JSON</button>
         <button class="btn-outline text-sm" onClick=${()=>{S.templates=null; loadTemplates();}} disabled=${S.loading}>${S.loading?spinner():'Refresh'}</button>
       </header>
+      <div id="my-tpl-wrap"></div>
       <div id="tpl-grid"></div>
     </div>`;
 };
