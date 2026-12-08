@@ -1340,7 +1340,7 @@ function renderAdminCreditPacks(c){
 // tier rank, and "Add missing" runs the same function the signup and plan-change triggers run.
 function renderAdminTemplateLibrary(c){
   c.innerHTML='<div class="card"><h2 class="text-xl font-bold mb-2">Template Library</h2>'
-    +'<p class="text-xs text-gray-500 mb-3">Every account is pre-populated with the templates its plan tier allows, as its own editable copy — on creation, and again on every plan change. A template needs a tier here; lowering it hands the template to the accounts that now qualify the moment you save, and no existing copy is ever changed. <strong>Add missing</strong> re-runs the same provisioning for one account.</p>'
+    +'<p class="text-xs text-gray-500 mb-3">Guide: set the tier each template needs; every account receives its own editable copy of what its tier allows, on creation and on every plan change, and no copy a customer edited is ever rewritten here. Every account is pre-populated with the templates its plan tier allows, as its own editable copy — on creation, and again on every plan change. A template needs a tier here; lowering it hands the template to the accounts that now qualify the moment you save, and no existing copy is ever changed. <strong>Add missing</strong> re-runs the same provisioning for one account.</p>'
     +'<div id="tlib-status" class="text-xs mb-3"></div>'
     +'<h3 class="font-semibold mb-2">The library</h3><div id="tlib-library" class="text-sm text-gray-500">Loading…</div>'
     +'<h3 class="font-semibold mt-6 mb-2">Accounts</h3><div id="tlib-accounts" class="text-sm text-gray-500">Loading…</div></div>';
