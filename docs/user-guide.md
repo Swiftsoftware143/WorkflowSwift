@@ -326,3 +326,20 @@ at the app they actually want and upgrades on this app's own plans.
 ## Support
 
 Contact David via Telegram. Tickets: `GET/POST /tickets`.
+
+## Your templates
+
+Every account is pre-populated with the automation templates its plan allows — checkout and cart
+recovery, missed-call text-back, demo and quote no-shows, welcome and onboarding, win-back, and the
+referral and review ask on the bigger plans. They arrive as YOUR OWN editable copies: change the
+wording, the waits and the address a message is sent to, and press **Save my copy**. Nothing you do
+to a copy changes the shared library or another account's copy.
+
+The Templates screen lists your copies first, with **Preview**, **Edit**, **Install as Workflow** and
+**Reset to library** on each. Below them, templates a bigger plan includes are still listed, marked
+Locked, each carrying the sentence that says which plan it needs — pressing one answers with that
+same sentence rather than doing nothing.
+
+Moving to a bigger plan ADDS the templates it includes the next time the plan changes; the copies you
+already edited stay exactly as you left them. Moving DOWN a plan keeps your copies (they may hold your
+own work) but marks them as needing the bigger plan until you are back on it.

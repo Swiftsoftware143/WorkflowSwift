@@ -435,3 +435,18 @@ Both are read by the receiver and written through `GET|PUT /api/v1/admin/provisi
   force-recreates the container and verifies sha256 parity against the repo build.
 - `sqlx::migrate!` embeds migrations in the binary, so a new `migrations/*.sql` file only takes
   effect at the next deploy — read it before it can run.
+
+## Template Library
+
+The shared automation templates and the plan tier each one needs. Every account receives its own
+editable copy of the templates its tier allows — on creation, and again on every plan change — so the
+library is the thing you maintain and the copies are what customers edit.
+
+- **Needs plan** — set the tier per template. Lowering a tier hands the template to the accounts that
+  now qualify as soon as you save; raising it never removes a copy, because a copy may already hold a
+  customer's own edits (it is marked as needing the bigger plan until the account moves up).
+- **Accounts holding it / Edited copies** — how many accounts hold the template and how many changed
+  theirs.
+- **Add missing** — re-runs the same provisioning the signup and plan-change triggers run, for one
+  account. Use it after repairing data by hand.
+- A template whose tier names no plan tier is flagged on the row and is given to nobody.

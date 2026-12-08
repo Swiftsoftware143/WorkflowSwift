@@ -1379,7 +1379,7 @@ pub fn registry(pool: PgPool) -> Registry {
                            'id', c.id, 'name', c.name, 'description', c.description, \
                            'category', c.category, 'version', c.version, \
                            'is_edited', c.is_edited, \
-                           'steps', coalesce(c.definition->'steps', '[]'::json), \
+                           'steps', coalesce(c.definition->'steps', '[]'::jsonb), \
                            'above_plan', coalesce(mt.sort_order, 2147483647) > \
                                (select coalesce(pt.sort_order, 0) from accounts ac \
                                   left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
