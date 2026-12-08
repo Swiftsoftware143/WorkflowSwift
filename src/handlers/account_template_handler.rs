@@ -622,10 +622,60 @@ pub async fn install_account_template(
     ))
 }
 
+/// POST /api/v1/template-library/{id}/claim — take the library template into this account.
+///
+/// This is the door that SPEAKS the gate. Provisioning gives every account what its tier allows
+/// automatically, so a customer never needs this to RECEIVE a template; it exists for the two cases
+/// a person actually hits — an account whose plan just changed and wants the new templates without
+/// waiting for a re-read, and the honest REFUSAL David asked for: pressing a template a bigger plan
+/// includes answers 402 with the sentence naming the plan, not a hidden row or a silent no-op.
+pub async fn claim_library_template(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(template_id): Path<Uuid>,
+) -> ApiResult<impl IntoResponse> {
+    let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
+    let (_, plan_name, plan_rank) = account_tier(&state.db, aid).await?;
+
+    let row = sqlx::query(
+        r#"SELECT t.name, COALESCE(mt.sort_order, 2147483647) AS required_rank, mt.name AS tier_name
+             FROM workflow_templates t
+             LEFT JOIN plan_tiers mt ON mt.slug = t.min_tier_slug
+            WHERE t.id = $1 AND t.aid IS NULL AND COALESCE(t.is_active, true)"#,
+    )
+    .bind(template_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound("That is not a library template.".to_string()))?;
+
+    use sqlx::Row as _;
+    let name: String = row.try_get("name").unwrap_or_default();
+    let required: i32 = row.try_get("required_rank").unwrap_or(UNKNOWN_RANK);
+    let tier_name: Option<String> = row.try_get("tier_name").ok().flatten();
+
+    if required > plan_rank {
+        return Err(AppError::UpgradeRequired(tier_sentence(
+            &name,
+            tier_name.as_deref(),
+            &plan_name,
+        )));
+    }
+
+    sqlx::query("SELECT provision_account_templates($1)")
+        .bind(aid)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(json!({
+        "template_id": template_id,
+        "name": name,
+        "message": format!("{name} is in your templates — open it to edit or install it.")
+    })))
+}
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 // OPERATOR DOORS (super-admin, /api/v1/admin)
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-
 fn require_admin(claims: &Claims) -> Result<(), AppError> {
     crate::handlers::admin_settings_handler::require_admin(claims)
 }

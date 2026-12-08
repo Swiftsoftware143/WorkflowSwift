@@ -1063,6 +1063,12 @@ pub fn create_router(state: AppState) -> Router {
             "/template-library",
             get(handlers::account_template_handler::list_template_library),
         )
+        // The door that SPEAKS the plan gate: a template this account's plan includes is taken into
+        // the account here; one a bigger plan includes is refused 402 with the sentence naming it.
+        .route(
+            "/template-library/{id}/claim",
+            post(handlers::account_template_handler::claim_library_template),
+        )
         .nest("/accounts", account_routes)
         .nest("/users", user_routes)
         .nest("/notify", notify_routes)
