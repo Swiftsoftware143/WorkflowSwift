@@ -2195,9 +2195,9 @@ pub async fn admin_assign_plan(
     .execute(&mut *tx)
     .await?;
 
-    // Plain INSERT, never `ON CONFLICT (aid, plan_id)`: account_plans carries only its PK plus a
-    // non-unique index on aid, so that conflict target is a guaranteed 500. (Migration 057 adds a
-    // PARTIAL unique index on (aid) WHERE status = 'active' - targeting that from an upsert would
+    // Plain INSERT, never `ON CONFLICT (tenant_id, plan_id)`: account_plans carries only its PK plus a
+    // non-unique index on tenant_id, so that conflict target is a guaranteed 500. (Migration 057 adds a
+    // PARTIAL unique index on (tenant_id) WHERE status = 'active' - targeting that from an upsert would
     // need the predicate repeated in the conflict target, which is why this stays a plain INSERT
     // inside a superseding transaction.)
     sqlx::query(
@@ -2542,8 +2542,8 @@ pub async fn admin_create_account(
     .await?;
 
     // Assign the plan to the account. Plain INSERT, not
-    // `ON CONFLICT (aid, plan_id)`: the live account_plans table has no unique or exclusion
-    // constraint on (aid, plan_id) — only its PK on id — so that clause made every call to
+    // `ON CONFLICT (tenant_id, plan_id)`: the live account_plans table has no unique or exclusion
+    // constraint on (tenant_id, plan_id) — only its PK on id — so that clause made every call to
     // this handler a 500 ("no unique or exclusion constraint matching the ON CONFLICT
     // specification"). account_id here is a brand-new Uuid, so there is nothing to conflict
     // with; this mirrors what `register` already does (auth/handlers.rs).
@@ -2857,7 +2857,7 @@ pub async fn admin_create_email_template(
     // system rows carried; that file normalises the sentinel to NULL and then arms
     // `email_templates_aid_fkey` (ON DELETE CASCADE), so a nil-UUID bind would now raise 23503 and
     // NULL is the value the column is meant to hold. The row this writes sits in the same place the
-    // partial unique index always put it: COALESCE(aid, nil-uuid) over `aid IS NULL AND is_default`.
+    // partial unique index always put it: COALESCE(tenant_id, nil-uuid) over `tenant_id IS NULL AND is_default`.
     // The sibling `email_templates_handler::create` that bound the same value is GONE (kanban
     // t_00e7b709): its INSERT omitted `template_type`/`subject`, so it never wrote a row, and this
     // super-admin-gated family is now the app's ONLY email-template create path.

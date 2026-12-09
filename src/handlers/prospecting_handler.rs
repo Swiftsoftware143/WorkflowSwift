@@ -70,7 +70,7 @@ struct PlacesCredential {
 async fn credential(state: &AppState, aid: Uuid) -> ApiResult<Option<PlacesCredential>> {
     let row = sqlx::query(
         r#"SELECT api_key, base_url FROM provider_keys
-           WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true
+           WHERE tenant_id = $1 AND provider = $2 AND is_active = true
            ORDER BY updated_at DESC LIMIT 1"#,
     )
     .bind(aid)

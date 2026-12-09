@@ -111,14 +111,13 @@ fn jsonb(row: &sqlx::postgres::PgRow, column: &str) -> Value {
 
 /// One slot for one workspace, or `None` when the workspace never stored it.
 ///
-/// Reads scope by `COALESCE(aid, tenant_id)`: the account column is the one the code writes, the
-/// legacy `tenant_id` mirror is a fallback for a row that landed before the rename (kanban
-/// t_4bdff519 adapter map).
+/// Reads scope by `tenant_id` (the converged scoping column; the legacy `aid` mirror was
+/// dropped in migration 152).
 pub async fn load(db: &sqlx::PgPool, aid: Uuid, provider: &str) -> Result<Option<Slot>, AppError> {
     let row = sqlx::query(
-        "SELECT COALESCE(aid, tenant_id) AS aid, provider, api_key, secrets, metadata, base_url, \
+        "SELECT tenant_id AS aid, provider, api_key, secrets, metadata, base_url, \
                 COALESCE(is_active, true) AS is_active \
-           FROM provider_keys WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2",
+           FROM provider_keys WHERE tenant_id = $1 AND provider = $2",
     )
     .bind(aid)
     .bind(provider)
@@ -329,7 +328,7 @@ pub async fn signing_candidates(
     provider: &str,
 ) -> Result<Vec<(Uuid, String, String)>, AppError> {
     let rows = sqlx::query(
-        "SELECT COALESCE(aid, tenant_id) AS aid, api_key, secrets->>'webhook_signing_secret' AS sealed \
+        "SELECT tenant_id AS aid, api_key, secrets->>'webhook_signing_secret' AS sealed \
            FROM provider_keys \
           WHERE provider = $1 AND COALESCE(is_active, true) \
             AND COALESCE(secrets->>'webhook_signing_secret', '') <> ''",

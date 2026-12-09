@@ -1,7 +1,7 @@
 //! The AI Action step's ONE outbound call (kanban t_03e4d3d9).
 //!
 //! Until this module existed the app offered an AI Action step, collected the tenant's provider
-//! key (`provider_keys`, aid-scoped, encrypted at rest by `security::provider_key_crypto`) and had
+//! key (`provider_keys`, tenant_id-scoped, encrypted at rest by `security::provider_key_crypto`) and had
 //! NO code that called an LLM provider: the engine's arm POSTed a platform-shaped body at a webhook
 //! that is not registered, fell back to a second one (also 404) and then reported
 //! `status: "completed"` carrying `generated_content: <the prompt>` — a generation that never

@@ -99,7 +99,7 @@ pub async fn list_provider_keys(
     let rows = sqlx::query(
         r#"SELECT id, provider, api_key, secrets, base_url, metadata, is_active, created_at, updated_at
            FROM provider_keys
-           WHERE COALESCE(aid, tenant_id) = $1
+           WHERE tenant_id = $1
            ORDER BY provider ASC"#,
     )
     .bind(aid)
@@ -261,7 +261,7 @@ pub async fn upsert_provider_key(
     // stored is refused, because storing it would create a key that can never authenticate.
     let stored: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT COALESCE(api_key,''), COALESCE(secrets,'{}'::jsonb) FROM provider_keys \
-         WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 \
+         WHERE tenant_id = $1 AND provider = $2 \
          ORDER BY updated_at DESC NULLS LAST LIMIT 1",
     )
     .bind(aid)
@@ -288,14 +288,13 @@ pub async fn upsert_provider_key(
     let stored_companions =
         merge_secrets(&state.db, Some(&stored_secrets), secrets_submitted).await?;
 
-    // Upsert. `aid` is the account scope in this app; `tenant_id` is the legacy column from
-    // before the tenant->account rename (migration 034) and is mirrored with the account id
-    // so older readers still find a value.
+    // Upsert. `tenant_id` is the account scope. The legacy `aid` mirror column was dropped in
+    // migration 152 after every reader converged on `tenant_id`.
     // `api_key` holds `enc:v1:` + base64 ciphertext, never the plaintext value.
     let result = sqlx::query(
-        r#"INSERT INTO provider_keys (id, aid, tenant_id, provider, api_key, base_url, metadata, is_active, secrets)
-           VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8)
-           ON CONFLICT (aid, provider)
+        r#"INSERT INTO provider_keys (id, tenant_id, provider, api_key, base_url, metadata, is_active, secrets)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (tenant_id, provider)
            DO UPDATE SET
                api_key = EXCLUDED.api_key,
                base_url = COALESCE(EXCLUDED.base_url, provider_keys.base_url),
@@ -353,13 +352,11 @@ pub async fn delete_provider_key(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query(
-        "DELETE FROM provider_keys WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2",
-    )
-    .bind(aid)
-    .bind(&provider)
-    .execute(&state.db)
-    .await?;
+    let result = sqlx::query("DELETE FROM provider_keys WHERE tenant_id = $1 AND provider = $2")
+        .bind(aid)
+        .bind(&provider)
+        .execute(&state.db)
+        .await?;
 
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound(format!(
@@ -446,7 +443,7 @@ pub async fn get_provider_key(
     let row = sqlx::query(
         r#"SELECT api_key, base_url, metadata
            FROM provider_keys
-           WHERE COALESCE(aid, tenant_id) = $1 AND provider = $2 AND is_active = true"#,
+           WHERE tenant_id = $1 AND provider = $2 AND is_active = true"#,
     )
     .bind(aid)
     .bind(provider)
