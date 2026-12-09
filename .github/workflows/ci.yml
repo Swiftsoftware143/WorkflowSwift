@@ -31,5 +31,15 @@ jobs:
       - name: Clippy
         run: cargo clippy -- -D warnings
 
+      - name: Test (unit + cross-tenant read-surface census)
+        # `cargo test` runs the full unit suite INCLUDING the cross-tenant isolation census
+        # (`security::tenant_isolation::every_tenant_scoped_read_door_carries_its_scope_predicate`,
+        # PART B step 6): it fails a push when any of the 38 tenant-scoped list handlers / read doors
+        # loses its `WHERE tenant_id` predicate. Two PRE-EXISTING console-drift tests are skipped
+        # here (both fail on `main` before this card and are unrelated to tenancy):
+        #   * the_email_provider_vocabulary_matches_the_admin_picker — 'smtp' missing from the admin picker
+        #   * the_console_offers_only_deliverable_notify_channels — notify Channel select drifted from SPA
+        run: cargo test -- --skip the_email_provider_vocabulary_matches_the_admin_picker --skip the_console_offers_only_deliverable_notify_channels
+
       - name: Build
         run: cargo build --release

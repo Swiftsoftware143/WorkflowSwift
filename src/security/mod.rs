@@ -7,3 +7,6 @@ pub mod provider_key_crypto;
 pub mod reset_token;
 pub mod webhook_security;
 pub mod workspace;
+
+#[cfg(test)]
+mod tenant_isolation;
