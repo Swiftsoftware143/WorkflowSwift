@@ -286,15 +286,15 @@ pub async fn push_lead_to_coreswift_detailed(
     }
 }
 
-/// Proxy the hub's list picker: GET {base}/api/external/lists.
-/// Returns the hub's JSON body on success, a human-readable error otherwise.
-pub async fn hub_get_lists(state: &AppState, aid: Uuid) -> Result<Value, UpstreamError> {
+/// GET {base}{path} with the account's key, returning the hub's JSON body on success. One shared
+/// dial for every read proxy (lists, contact-fields, whoami), so the error vocabulary cannot drift.
+async fn hub_get_json(state: &AppState, aid: Uuid, path: &str) -> Result<Value, UpstreamError> {
     let (api_key, base_url) = get_coreswift_connection(state, aid).await.ok_or_else(|| {
         UpstreamError::client("CoreSwift is not connected — store your csk_ key first")
     })?;
 
     let resp = reqwest::Client::new()
-        .get(format!("{base_url}/api/external/lists"))
+        .get(format!("{base_url}{path}"))
         .bearer_auth(&api_key)
         .timeout(std::time::Duration::from_secs(15))
         .send()
@@ -322,6 +322,23 @@ pub async fn hub_get_lists(state: &AppState, aid: Uuid) -> Result<Value, Upstrea
             "CoreSwift answered {status} but its body was not JSON: {e}"
         ))
     })
+}
+
+/// Proxy the hub's list picker: GET {base}/api/external/lists.
+pub async fn hub_get_lists(state: &AppState, aid: Uuid) -> Result<Value, UpstreamError> {
+    hub_get_json(state, aid, "/api/external/lists").await
+}
+
+/// Proxy the hub's contact field catalogue: GET {base}/api/external/contact-fields.
+/// This is the right-hand column of the two-column field mapper (kanban t_addbe2d6).
+pub async fn hub_get_contact_fields(state: &AppState, aid: Uuid) -> Result<Value, UpstreamError> {
+    hub_get_json(state, aid, "/api/external/contact-fields").await
+}
+
+/// Proxy the hub's workspace identity: GET {base}/api/external/whoami. The mapper shows
+/// "Connected to <workspace>" from this, instead of a bare URL.
+pub async fn hub_get_whoami(state: &AppState, aid: Uuid) -> Result<Value, UpstreamError> {
+    hub_get_json(state, aid, "/api/external/whoami").await
 }
 
 /// Live connection probe used by "Test connection" — hits the hub with the stored key.

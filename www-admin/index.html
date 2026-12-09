@@ -163,6 +163,7 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f1f5f9;margin:0}
 <script defer src="/modules/workflows.js"></script>
 <script defer src="/modules/automation.js"></script>
 <script defer src="/modules/integrations.js"></script>
+<script defer src="/modules/coreswift-sync.js"></script>
 <script defer src="/modules/support.js"></script>
 <script defer src="/modules/profile.js"></script>
 <script defer src="/modules/admin.js"></script>
@@ -197,6 +198,7 @@ window.appGuidePages = {
   "integrations:integration-targets": { title: "Integration Targets", desc: "Where this account's data is delivered: the destinations an integration pushes to.", actions: ["Add a target", "Edit a destination"] },
   "integrations:destination-values": { title: "Destination Values", desc: "The specific values (lists, boards, campaigns) sent to each destination.", actions: ["Map a destination value", "Change a mapping"] },
   "integrations:provider-keys": { title: "Provider Keys", desc: "Your own API keys for the third-party services this app uses. Keys are stored encrypted and are never shown again in full.", actions: ["Save a provider key", "See which providers are connected", "Replace or remove a key"] },
+  "integrations:coreswift-sync": { title: "CoreSwift Sync", desc: "Send this app's captured leads into CoreSwift and fold their fields onto the CRM's own. On the left are this app's lead/event fields; on the right are the live fields read from your CoreSwift workspace, never a fixed list. Choose a row, save, and every synced lead lands in the field you picked.", actions: ["Connect a CoreSwift key", "Choose the target list and tags", "Map this app's fields to CoreSwift's", "Switch the sync on and save"] },
   "integrations:api-keys": { title: "API Keys", desc: "The keys this app issues so other systems can call it on this account's behalf.", actions: ["Create a key", "Copy a key at creation, view it again later", "Revoke a key"] },
   "integrations:n8n-proxy": { title: "n8n Proxy", desc: "The link to the automation engine: what it can call here and how it authenticates.", actions: ["Review the configuration"] },
   "integrations:bridge": { title: "AI Bridge", desc: "The server-side queue of inbound AI task files this install has been handed, and the results written back for them. It is a platform-level queue, not a per-account setting, so the platform operator is the only one who can read it.", actions: ["Review the queued inbound tasks"] },

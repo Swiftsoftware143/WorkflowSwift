@@ -16,8 +16,9 @@ use uuid::Uuid;
 use crate::auth::models::Claims;
 use crate::error::{ApiResult, AppError};
 use crate::handlers::coreswift_external::{
-    get_coreswift_connection, hub_get_lists, hub_probe, load_sync_settings,
-    push_lead_to_coreswift_detailed, sync_settings_from_value, write_sync_settings, CapturedLead,
+    get_coreswift_connection, hub_get_contact_fields, hub_get_lists, hub_get_whoami, hub_probe,
+    load_sync_settings, push_lead_to_coreswift_detailed, sync_settings_from_value,
+    write_sync_settings, CapturedLead,
 };
 use crate::state::AppState;
 
@@ -175,6 +176,40 @@ pub async fn coreswift_lists(
         Ok(body) => Ok((axum::http::StatusCode::OK, Json(body))),
         // 424 when CoreSwift was reached and refused (or could not be reached) — carrying the
         // hub's own sentence — and 400 only when the local setup is what is missing.
+        Err(e) if e.upstream => Err(AppError::UpstreamRefused(e.reason)),
+        Err(e) => Err(AppError::BadRequest(e.reason)),
+    }
+}
+
+/// GET /api/v1/integrations/coreswift/fields — proxy the hub's live contact field catalogue.
+///
+/// This is the right-hand column of the two-column field mapper (kanban t_addbe2d6): the
+/// destination's real, key-scoped fields (`{fields:[{key,label,type,custom}], total}`), never a
+/// hardcoded list. A disconnected account is answered 400 with the refusal sentence; a hub that
+/// was reached and refused is 424 with the hub's own words — never a bare 500.
+pub async fn coreswift_fields(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> ApiResult<impl IntoResponse> {
+    let aid = account_id(&claims)?;
+    match hub_get_contact_fields(&state, aid).await {
+        Ok(body) => Ok((axum::http::StatusCode::OK, Json(body))),
+        Err(e) if e.upstream => Err(AppError::UpstreamRefused(e.reason)),
+        Err(e) => Err(AppError::BadRequest(e.reason)),
+    }
+}
+
+/// GET /api/v1/integrations/coreswift/whoami — proxy the hub's workspace identity.
+///
+/// The mapper's header reads "Connected to <workspace>" from this (`{name, slug, ...}`), so a
+/// connected account sees a human name rather than a bare URL.
+pub async fn coreswift_whoami(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> ApiResult<impl IntoResponse> {
+    let aid = account_id(&claims)?;
+    match hub_get_whoami(&state, aid).await {
+        Ok(body) => Ok((axum::http::StatusCode::OK, Json(body))),
         Err(e) if e.upstream => Err(AppError::UpstreamRefused(e.reason)),
         Err(e) => Err(AppError::BadRequest(e.reason)),
     }

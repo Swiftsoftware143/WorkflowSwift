@@ -1,6 +1,6 @@
 //! WorkflowSwift MCP door — the agent-parity tools (kanban t_8df5d174).
 //!
-//! Twenty-six tools that close the "every UI action reachable by key" families on the card:
+//! Twenty-eight tools that close the "every UI action reachable by key" families on the card:
 //! run a workflow, settle a waiting run step, leads / competitors / brand monitors / tickets /
 //! automations CRUD, template import, rendition create, prospecting, and the two private-inbox
 //! deletes the console performs. They sit beside the twenty-five tools in [`super::tools`] and
@@ -34,7 +34,10 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::handlers;
-use crate::handlers::coreswift_external::{spawn_lead_push, CapturedLead};
+use crate::handlers::coreswift_external::{
+    get_coreswift_connection, load_sync_settings, spawn_lead_push, sync_settings_from_value,
+    write_sync_settings, CapturedLead,
+};
 use crate::mcp::tools::{
     id_plus_schema, id_schema, list_schema, opt_i64, opt_json, opt_str, opt_uuid, prop, req_str,
     scope_id, scope_ids, write_schema,
@@ -106,7 +109,7 @@ async fn owner_user_id(state: &AppState, aid: Uuid) -> Result<Uuid, ToolError> {
     })
 }
 
-/// Register the twenty-six parity tools onto `reg`.
+/// Register the twenty-eight parity tools onto `reg`.
 pub fn register(mut reg: Registry, state: AppState) -> Registry {
     // ── run a workflow ──────────────────────────────────────────────────────────────────────────
     let s = state.clone();
@@ -1322,6 +1325,132 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
         },
     );
 
+    // ── CoreSwift sync + field mapping (C2 mapper) ──────────────────────────────────────────────
+    let s = state.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_get_coreswift_sync",
+            "Read this account's CoreSwift lead-sync switch and Zapier-style field mapping — the \
+             same document the console's CoreSwift Sync screen writes. Returns { enabled, list_id, \
+             tags, mapping: [{ from, to }] }; `mapping` is the field fold applied to every CoreSwift \
+             push, `list_id` the hub list (null for none), `tags` the tags added to every synced \
+             lead. Read-only; a read-only key may read it.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(json!({ "type": "object", "properties": {}, "additionalProperties": false })),
+        move |ctx, args| {
+            let s = s.clone();
+            Box::pin(async move {
+                let _ = args;
+                let aid = scope_id(&ctx)?;
+                let settings = load_sync_settings(&s, aid).await;
+                Ok(json!({
+                    "enabled": settings.enabled,
+                    "list_id": settings.list_id,
+                    "tags": settings.tags,
+                    "mapping": settings
+                        .mapping
+                        .iter()
+                        .map(|m| json!({ "from": m.from, "to": m.to }))
+                        .collect::<Vec<_>>(),
+                }))
+            })
+        },
+    );
+
+    // ── write the CoreSwift sync switch + mapping ───────────────────────────────────────────────
+    let s = state.clone();
+    reg = reg.with_fn(
+        ToolSpec::write(
+            "workflowswift_set_coreswift_sync",
+            "Write this account's CoreSwift lead-sync switch: `enabled` (required), `list_id` (hub \
+             list uuid, \"\" for none), `tags` (array of tag names), `mapping` (array of { from, to } \
+             field rules). The mapping is normalised exactly as the console's CoreSwift Sync screen \
+             does — unknown `from` sources dropped, duplicates collapsed, each side capped at 80 \
+             chars and at most 30 rules — and stored in accounts.settings.coreswift_sync. Returns \
+             { enabled, list_id, tags, mapping }. `enabled: true` with no stored CoreSwift key is \
+             refused.",
+        )
+        .min_role(Role::Workspace)
+        .schema(write_schema(
+            json!({
+                "enabled": prop("boolean", "Whether captured leads flow into CoreSwift (required)."),
+                "list_id": prop("string", "Optional hub list uuid; \"\" or omitted = no list."),
+                "tags": prop("array", "Optional array of tag names added to every synced lead."),
+                "mapping": prop("array", "Optional array of { from, to } field rules."),
+            }),
+            &["enabled"],
+        )),
+        move |ctx, args| {
+            let s = s.clone();
+            Box::pin(async move {
+                let aid = scope_id(&ctx)?;
+                let enabled = args
+                    .get("enabled")
+                    .and_then(|v| v.as_bool())
+                    .ok_or_else(|| ToolError::Invalid("`enabled` must be true or false".into()))?;
+                let list_id = crate::handlers::coreswift_external::parse_list_id(args.get("list_id"))
+                    .map_err(ToolError::Invalid)?;
+                let tags = match args.get("tags") {
+                    None | Some(Value::Null) => json!([]),
+                    Some(v) if v.is_array() => v.clone(),
+                    Some(_) => {
+                        return Err(ToolError::Invalid(
+                            "`tags` must be an array of tag names".into(),
+                        ))
+                    }
+                };
+                let mapping = match args.get("mapping") {
+                    None | Some(Value::Null) => json!([]),
+                    Some(v) if v.is_array() => v.clone(),
+                    Some(_) => {
+                        return Err(ToolError::Invalid(
+                            "`mapping` must be an array of { from, to } rules".into(),
+                        ))
+                    }
+                };
+
+                if enabled && get_coreswift_connection(&s, aid).await.is_none() {
+                    return Err(ToolError::Invalid(
+                        "Connect CoreSwift first: store your CoreSwift API key before switching \
+                         lead sync on."
+                            .into(),
+                    ));
+                }
+
+                // Normalise through the SAME reader the REST write door shares, so the MCP door
+                // cannot store a shape the capture doors would disagree with.
+                let normalised = sync_settings_from_value(&json!({
+                    "enabled": enabled,
+                    "list_id": list_id,
+                    "tags": tags,
+                    "mapping": mapping,
+                }));
+                let mapping_json: Vec<Value> = normalised
+                    .mapping
+                    .iter()
+                    .map(|m| json!({ "from": m.from, "to": m.to }))
+                    .collect();
+                let stored = json!({
+                    "enabled": normalised.enabled,
+                    "list_id": normalised.list_id,
+                    "tags": normalised.tags,
+                    "mapping": &mapping_json,
+                });
+                write_sync_settings(&s, aid, &stored)
+                    .await
+                    .map_err(|e| ToolError::Internal(e.to_string()))?;
+
+                Ok(json!({
+                    "enabled": normalised.enabled,
+                    "list_id": normalised.list_id,
+                    "tags": normalised.tags,
+                    "mapping": mapping_json,
+                }))
+            })
+        },
+    );
+
     reg
 }
 
@@ -1354,6 +1483,8 @@ pub const PARITY_TOOLS: &[&str] = &[
     "workflowswift_enrich_lead",
     "workflowswift_delete_private_email_domain",
     "workflowswift_delete_private_email_mailbox",
+    "workflowswift_get_coreswift_sync",
+    "workflowswift_set_coreswift_sync",
 ];
 
 /// The parity tools that PERMANENTLY delete a row. Everything else in [`PARITY_TOOLS`] archives or
@@ -1408,7 +1539,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_parity_registry_is_exactly_twenty_six_tools() {
+    async fn the_parity_registry_is_exactly_twenty_eight_tools() {
         let reg = register(Registry::new(), dummy_state());
         let mut names = reg.names();
         names.sort();
@@ -1416,7 +1547,7 @@ mod tests {
         expected.sort();
         assert_eq!(
             names, expected,
-            "the parity registry must be exactly these 26 tools"
+            "the parity registry must be exactly these 28 tools"
         );
         assert!(
             reg.validate().is_empty(),
@@ -1432,6 +1563,7 @@ mod tests {
             "workflowswift_list_automations",
             "workflowswift_prospect_search",
             "workflowswift_enrich_lead",
+            "workflowswift_get_coreswift_sync",
         ];
         assert!(
             PARITY_DESTRUCTIVE

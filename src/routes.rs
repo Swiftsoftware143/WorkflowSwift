@@ -708,6 +708,14 @@ pub fn create_router(state: AppState) -> Router {
             put(handlers::coreswift_integration_handler::coreswift_sync_put),
         )
         .route(
+            "/coreswift/fields",
+            get(handlers::coreswift_integration_handler::coreswift_fields),
+        )
+        .route(
+            "/coreswift/whoami",
+            get(handlers::coreswift_integration_handler::coreswift_whoami),
+        )
+        .route(
             "/resolve",
             get(handlers::user_integration_handler::resolve_step_provider),
         );

@@ -391,7 +391,7 @@ const tabs=[
   {id:'automation',label:'🤖 Automation',subs:['Automations','Agents','Workspaces']},
   {id:'crm',label:'👥 CRM',subs:['Leads']},
   {id:'tags',label:'🏷️ Tags & Labels',subs:['Tags','Tag Groups']},
-  {id:'integrations',label:'🔌 Integrations',subs:['Integration Targets','Destination Values','Provider Keys','API Keys','MCP','n8n Proxy','Bridge']},
+  {id:'integrations',label:'🔌 Integrations',subs:['Integration Targets','Destination Values','Provider Keys','CoreSwift Sync','API Keys','MCP','n8n Proxy','Bridge']},
   {id:'support',label:'🎫 Support',subs:['Tickets']},
   {id:'profile',label:'👤 Profile & Account',subs:['My Profile','Team','Plans & Credits','Email Branding','Invoices','Payments','Checkout Sessions']},
   {id:'comms',label:'📧 Communications',subs:['Webhooks']},
@@ -513,6 +513,9 @@ function content(){
     if(s==='integration-targets')renderIntegrationTargets(c);
     else if(s==='destination-values')renderDestinationValues(c);
     else if(s==='provider-keys')renderProviderKeys(c);
+    // CoreSwift Sync (kanban t_addbe2d6): the two-column field mapper — this account's lead/event
+    // fields on the left, the destination's LIVE fields on the right — plus the lead-sync switch.
+    else if(s==='coreswift-sync')renderCoreswiftSync(c);
     else if(s==='api-keys')renderApiKeys(c);
     // The fleet MCP server (hooks.swiftsoftware.net/mcp) already serves this app's data —
     // twelve read-only entity tools, scoped by the workspace's own API key. Every other

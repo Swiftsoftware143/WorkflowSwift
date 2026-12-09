@@ -1067,6 +1067,10 @@ when it is set.</p>
       be resolved. <code>coming_soon</code> is read in exactly one place in this app (the provider-keys upsert
       gate), so nothing else is armed by it.</p>
       <h2 id="integration-center-coreswift">Integration Center — CoreSwift</h2>
+      <p>The two-column field mapper lives in the console under <strong>Integrations → CoreSwift Sync</strong>
+      (kanban t_addbe2d6, contract §8): this app's lead/event fields on the left, the destination's
+      live fields on the right. Saving writes one <code>coreswift_sync</code> document (enabled, list,
+      tags, mapping) into <code>accounts.settings</code> through <code>PUT …/coreswift/sync</code>.</p>
       <table>
       <thead>
       <tr>
@@ -1085,6 +1089,16 @@ when it is set.</p>
       <td><code>/api/v1/integrations/coreswift/lists</code></td>
       <td>GET</td>
       <td>Proxy the CoreSwift lists catalogue</td>
+      </tr>
+      <tr>
+      <td><code>/api/v1/integrations/coreswift/fields</code></td>
+      <td>GET</td>
+      <td>Proxy the CoreSwift contact field catalogue — <code>{fields:[{key,label,type,custom}],total}</code>, the right-hand column of the two-column field mapper (kanban t_addbe2d6). Read live from the connected workspace's key, never a hardcoded list. Disconnected answers 400 with the refusal sentence; a hub refusal is 424.</td>
+      </tr>
+      <tr>
+      <td><code>/api/v1/integrations/coreswift/whoami</code></td>
+      <td>GET</td>
+      <td>Proxy the CoreSwift workspace identity — <code>{name,slug,…}</code> — so the mapper header reads "Connected to &lt;workspace&gt;" rather than a bare URL.</td>
       </tr>
       <tr>
       <td><code>/api/v1/integrations/coreswift/push</code></td>
