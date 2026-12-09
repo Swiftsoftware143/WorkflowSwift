@@ -51,6 +51,10 @@ mcp-door = { git = "https://github.com/Swiftsoftware143/mcp-door", rev = "795033
 # The door's request path returns an axum 0.7 response body and this app runs axum 0.8; both
 # implement `http_body::Body`, so the module collects the bytes with this and nothing else.
 http-body-util = "0.1"
+# SSE (kanban t_a210cdb0): the dashboard's live research feed. tokio-stream bridges the per-tenant
+# broadcast channel into axum's Sse response; the `sync` feature gates `wrappers::BroadcastStream`
+# (tokio-stream's default features are `["time"]` only). futures-core is already in the graph.
+tokio-stream = { version = "0.1", features = ["sync"] }
 
 [dev-dependencies]
 # Tests only: `ServiceExt::oneshot` drives a real Router through the middleware stack. The

@@ -2,6 +2,7 @@ use sqlx::PgPool;
 
 use crate::config::AppConfig;
 use crate::rate_limit::{AuthInFlight, ProviderKeyCache, RateLimiters};
+use crate::research_events::ResearchEvents;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -21,4 +22,12 @@ pub struct AppState {
     /// waiting for that work at once. Keyed by nothing — it counts the process, not a caller.
     pub auth_in_flight: AuthInFlight,
     pub provider_key_cache: ProviderKeyCache,
+    /// Per-tenant ingest ceiling on `POST /bridge/research` (kanban t_a210cdb0), SEPARATE from
+    /// the global per-account middleware: a collector pushing captured pages must not be able to
+    /// starve the tenant's own console reads of their budget. Keyed by account id, like the
+    /// global limiter, but with its own (larger-burst) quota.
+    pub research_ingest_limiters: RateLimiters,
+    /// Per-tenant broadcast for live research arrivals — the push publishes a PII-free summary
+    /// and the dashboard's SSE subscription repaints without a reload.
+    pub research_events: ResearchEvents,
 }

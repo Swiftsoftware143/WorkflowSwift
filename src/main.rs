@@ -52,6 +52,8 @@ mod private_email;
 mod probe_harness;
 mod probe_sweep;
 mod rate_limit;
+mod research_events;
+mod research_worker;
 mod routes;
 mod secret_box;
 mod security;
@@ -329,6 +331,12 @@ async fn main() {
     );
     let provider_key_cache = crate::rate_limit::ProviderKeyCache::new(300); // 5 min TTL
 
+    // Per-tenant ingest ceiling on the research push (kanban t_a210cdb0): a collector floods the
+    // ingest door, not the tenant's whole console budget. 10/s sustained with a 30-deep burst is
+    // far above any real browser's capture cadence and still stops a runaway extension.
+    let research_ingest_limiters = crate::rate_limit::RateLimiters::new(10, 30);
+    let research_events = crate::research_events::ResearchEvents::new();
+
     let state = AppState {
         db: pool.clone(),
         pool: pool.clone(),
@@ -337,6 +345,8 @@ async fn main() {
         pre_auth_limiters,
         auth_in_flight,
         provider_key_cache,
+        research_ingest_limiters,
+        research_events,
     };
 
     // The background execution worker. Nothing else can advance a `delay`/`wait`
@@ -344,6 +354,12 @@ async fn main() {
     // t_1ff4b916). It only wakes steps whose due time has passed and hands them
     // to the same engine (src/execution.rs) — it is not a second executor.
     execution_worker::spawn(state.clone());
+
+    // Research RECORDS worker (kanban t_a210cdb0): settles the research outbox (so the push's 202
+    // is honest — the workflow runs here, not in the request) and runs retention (archive expired
+    // gov_contracts, purge archived rows, drop old logs). Never fatal — a janitor must not take
+    // the app down.
+    crate::research_worker::spawn(state.clone());
 
     // CoreSwift lead-sync retry worker (kanban t_4b20c221): re-posts captures the hub refused or
     // missed, on a 60 s ticker. Never fatal — a janitor must not take the app down.

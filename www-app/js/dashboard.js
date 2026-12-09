@@ -49,6 +49,12 @@ const loadResearch = async () => { try { const r = await API.getResearchItems();
 const loadExtStatus = async () => { try { const r = await API.getExtensionStatus(); S.extStatus = (r && r.extension) ? r.extension : null; } catch(e){ S.extStatus = null; } renderApp(); };
 const collectNow = async () => { const url = (S.collectUrl || '').trim(); if (!/^https?:\/\//.test(url)) { toast('Enter an http(s) page URL to collect.'); return; } S.collectBusy = true; renderApp(); try { await API.collectNow(url); S.collectUrl = ''; toast('Collect task queued — the extension opens it on its next poll.'); await Promise.all([loadExtStatus(), loadResearch()]); } catch(e){ toast(e.message || 'Collect failed'); } S.collectBusy = false; renderApp(); };
 
+// Live research arrivals (kanban t_a210cdb0): open ONE SSE subscription and repaint the collected
+// list on each push, so a captured row appears on the dashboard without a reload. The stream only
+// carries summaries (id/record_type/source_domain/indexable_meta) — never the captured payload.
+let researchSubStarted = false;
+const startResearchSubscription = () => { if (researchSubStarted) return; researchSubStarted = true; API.subscribeResearch(() => { loadResearch(); }); };
+
 // Sample-value generator so any account can populate its widgets without waiting on n8n.
 
 const sampleValueFor = (w, idx) => {
@@ -111,7 +117,7 @@ const DashboardView = () => {
   if (S.timeline === null && !S.timelineTried) { S.timelineTried = true; loadTimeline(); }
   if (S.wsDash === null && !S.wsDashTried) { S.wsDashTried = true; loadWsDash(); }
   if (S.stats === null && !S.statsTried) { S.statsTried = true; loadStats(); }
-  if (S.research === null && !S.researchTried) { S.researchTried = true; loadResearch(); }
+  if (S.research === null && !S.researchTried) { S.researchTried = true; loadResearch(); startResearchSubscription(); }
   if (S.extStatus === null && !S.extStatusTried) { S.extStatusTried = true; loadExtStatus(); }
   const widgets = S.widgets || [];
   const metas = { bg:'#fff', fg:'#0f172a' };
@@ -189,7 +195,7 @@ const DashboardView = () => {
           <input class="input" aria-label="Page URL to collect" placeholder="https://example.com/page-to-collect" value=${S.collectUrl || ''} onInput=${(e) => { S.collectUrl = e.target.value; }} style="flex:1" />
           <button class="btn text-sm" onClick=${collectNow} disabled=${S.collectBusy}>${S.collectBusy ? 'Queuing…' : 'Collect now'}</button>
         </div>
-        ${(S.research || []).length ? html`<ul class="mfeed tfeed">${(S.research || []).slice(0, 5).map((it, i) => html`<li key=${it.id || i}><span>${it.url || it.source || '—'}</span><span class="text-xs text-gray-400">${fmtDate(it.captured_at || it.created_at)}</span></li>`)}</ul>` : html`<p class="text-sm text-gray-500" style="margin:0">No collected pages yet. The extension sends what it captures while you browse.</p>`}
+        ${(S.research || []).length ? html`<ul class="mfeed tfeed">${(S.research || []).slice(0, 5).map((it, i) => html`<li key=${it.id || i}><span>${(it.indexable_meta && (it.indexable_meta.title || it.indexable_meta.company)) || it.url || it.source || '—'} <span class="text-xs text-gray-400">${it.record_type || ''}</span></span><span class="text-xs text-gray-400">${fmtDate(it.captured_at || it.created_at)}</span></li>`)}</ul>` : html`<p class="text-sm text-gray-500" style="margin:0">No collected pages yet. The extension sends what it captures while you browse.</p>`}
         <p class="text-xs text-gray-400" style="margin:8px 0 0">Install &amp; connect the extension in <a href="#api-keys" onClick=${() => setView('api-keys')}>API Keys</a>. Collection happens in your browser; a workflow bound to the <code>research.item.collected</code> event runs the moment each page lands — being offline never blocks a workflow.</p>
       </div>
       ${widgets.length === 0 ? html`

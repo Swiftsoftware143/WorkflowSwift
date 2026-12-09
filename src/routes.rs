@@ -658,6 +658,10 @@ pub fn create_router(state: AppState) -> Router {
             get(handlers::research_handler::list_research_items)
                 .post(handlers::research_handler::push_research),
         )
+        .route(
+            "/events",
+            get(handlers::research_handler::stream_research_events),
+        )
         .route("/collect", post(handlers::research_handler::collect_now));
 
     let n8n_routes = Router::new()

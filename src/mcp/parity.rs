@@ -1536,6 +1536,8 @@ mod tests {
             pre_auth_limiters: crate::rate_limit::RateLimiters::new(30, 60),
             auth_in_flight: crate::rate_limit::AuthInFlight::new(8),
             provider_key_cache: crate::rate_limit::ProviderKeyCache::new(300),
+            research_ingest_limiters: crate::rate_limit::RateLimiters::new(10, 30),
+            research_events: crate::research_events::ResearchEvents::new(),
         }
     }
 

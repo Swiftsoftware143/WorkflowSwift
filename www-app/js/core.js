@@ -211,6 +211,32 @@ const API = (() => {
     getResearchItems: () => send(base + '/bridge/research', { headers: headers() }).then(handle),
     getExtensionStatus: () => send(base + '/bridge/status', { headers: headers() }).then(handle),
     collectNow: (url) => send(base + '/bridge/collect', { method:'POST', headers: headers(), body: JSON.stringify({ url }) }).then(handle),
+    // Live research arrivals (kanban t_a210cdb0): open the SSE stream and call onEvent(summary)
+    // for each `research.item.collected` broadcast. fetch + ReadableStream (not EventSource) so the
+    // Authorization header rides along instead of leaking the token into the URL. Fire-and-forget:
+    // a refused/ended stream is silent — the next navigation re-subscribes.
+    subscribeResearch: (onEvent) => {
+      const h = { 'Accept': 'text/event-stream', ...(token ? { 'Authorization': 'Bearer ' + token } : {}) };
+      fetch(base + '/bridge/events', { headers: h }).then(async (resp) => {
+        if (!resp.ok || !resp.body) return;
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            const data = frame.split('\n').filter(l => l.indexOf('data:') === 0).map(l => l.slice(5).trimStart()).join('\n');
+            if (!data) continue;
+            try { onEvent(JSON.parse(data)); } catch (e) { /* malformed frame is dropped */ }
+          }
+        }
+      }).catch(() => {});
+    },
     getPlanCapabilities: () => send(base + '/plans/capabilities', { headers: headers() }).then(handle),
     // GET /auth/me/usage -- this workspace's own counts (workflows, users, templates, instances,
     // automations, integrations, api keys, clients, tags, industries). The route has been served
