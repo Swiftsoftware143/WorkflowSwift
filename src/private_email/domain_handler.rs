@@ -933,7 +933,10 @@ async fn mailgun_domain_state(api_key: &str, domain: &str, region: &str) -> Opti
         "https://api.mailgun.net"
     };
 
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
     let resp = client
         .get(format!("{}/v3/domains/{}", base_url, domain))
         .basic_auth("api", Some(api_key))
@@ -1454,7 +1457,10 @@ async fn mailgun_domain_detail(
     } else {
         "https://api.mailgun.net"
     };
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
 
     // v4 FIRST: on this account `GET /v3/domains/<name>` answers the domain object WITHOUT
     // `receiving_dns_records` / `sending_dns_records` (measured 2026-11-11 on a verified domain), so

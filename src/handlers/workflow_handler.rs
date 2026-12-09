@@ -787,6 +787,7 @@ async fn find_n8n_mirror(
         .get(format!("{}/api/v1/workflows", base))
         .query(&[("limit", "250"), ("name", name)])
         .header("X-N8N-API-KEY", api_key)
+        .timeout(std::time::Duration::from_secs(30))
         .send()
         .await
         .map_err(|e| format!("n8n lookup failed: {}", e))?;
@@ -856,6 +857,7 @@ pub async fn retire_mirrors_with(
             let resp = client
                 .delete(format!("{}/api/v1/workflows/{}", base, mirror))
                 .header("X-N8N-API-KEY", api_key)
+                .timeout(std::time::Duration::from_secs(30))
                 .send()
                 .await
                 .map_err(|e| format!("n8n delete of mirror {} failed: {}", mirror, e))?;

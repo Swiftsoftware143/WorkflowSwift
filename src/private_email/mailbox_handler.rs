@@ -380,7 +380,10 @@ async fn ensure_mailgun_route(
     api_key: &str,
     domain: &str,
 ) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
     let webhook_url = inbound_webhook_url();
     // Escaped dots: `match_recipient` takes a REGEX, so an unescaped `.` also matches
     // `you@zaarhubXcom`.

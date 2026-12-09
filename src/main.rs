@@ -35,6 +35,7 @@ mod models;
 mod n8n_converter;
 mod n8n_provision;
 mod notify;
+mod outbound;
 mod path_rejection;
 // Three selectable payment-processor slots (Stripe/NMI/EPI) + one active per workspace
 // (kanban t_4bdff519). Ported from CoreSwift t_4241f51d.
@@ -273,6 +274,11 @@ async fn main() {
     // CoreSwift lead-sync retry worker (kanban t_4b20c221): re-posts captures the hub refused or
     // missed, on a 60 s ticker. Never fatal — a janitor must not take the app down.
     crate::handlers::coreswift_external::spawn_push_retry_worker(state.clone());
+
+    // Outbound delivery worker (fleet contract §4/§5): posts queued integration-target and webhook
+    // deliveries on a 30 s tick with the fleet retry ladder. Never fatal — a janitor must not take
+    // the app down, and a down destination must never block a request path.
+    crate::outbound::spawn_worker(state.clone());
 
     // Retire harness-tagged workspaces older than the fleet's 14-day residue window (kanban cron
     // 2026-11-09). The signup door already stamps `accounts.probe_harness` from the harness header

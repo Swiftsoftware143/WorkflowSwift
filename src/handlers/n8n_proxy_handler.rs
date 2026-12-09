@@ -180,7 +180,10 @@ async fn fire_n8n_webhook(
         state.config.n8n_webhook_url.trim_end_matches('/'),
         workflow_id
     );
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
 
     let n8n_body = json!({
         "aid": aid,
@@ -287,7 +290,10 @@ pub async fn check_n8n_health(
     State(state): State<AppState>,
     Extension(_claims): Extension<Claims>,
 ) -> ApiResult<impl IntoResponse> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
     let health_url = format!(
         "{}/health",
         state.config.n8n_webhook_url.trim_end_matches('/')

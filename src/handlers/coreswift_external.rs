@@ -803,17 +803,18 @@ async fn push_body_to_hub(state: &AppState, aid: Uuid, body: &Value) -> Result<b
 const PUSH_SWEEP_INTERVAL_SECS: u64 = 60;
 /// Rows claimed per sweep, so one sweep cannot sit in the request path for minutes.
 const PUSH_SWEEP_BATCH: usize = 20;
-/// First retry waits a minute; each later one doubles, capped at an hour.
-const PUSH_BACKOFF_BASE_SECS: i64 = 60;
-const PUSH_BACKOFF_MAX_SECS: i64 = 3600;
-
 /// A credential the hub REFUSED is not a hub outage: retry at the hour ceiling without spending
 /// the attempt budget, and say what to do.
+const REJECTED_RETRY_SECS: i64 = 3600;
+/// Outbound contract §5 — the fleet retry ladder: 1m, 5m, 30m, 2h, 6h. Five attempts, then the row
+/// is `failed` and stays visible; nothing is retried forever. (Same ladder as the IncentiveSwift
+/// reference `quiz_delivery.rs`.)
+const PUSH_RETRY_SECONDS: [i64; 5] = [60, 300, 1800, 7200, 21600];
+/// The hub's own refusal sentence, recorded on the lead so the customer knows what to do.
 const REJECTED_PLAIN: &str = "CoreSwift refused this workspace's key - reconnect CoreSwift in Settings > Integrations; this lead stays queued and syncs once the new key is accepted";
 
 fn push_backoff_secs(attempt: i32) -> i64 {
-    let factor = 1i64 << (attempt.saturating_sub(1).clamp(0, 10) as u32);
-    (PUSH_BACKOFF_BASE_SECS * factor).min(PUSH_BACKOFF_MAX_SECS)
+    PUSH_RETRY_SECONDS[(attempt - 1).clamp(0, PUSH_RETRY_SECONDS.len() as i32 - 1) as usize]
 }
 
 fn credential_rejection(err: &str) -> bool {
@@ -830,7 +831,7 @@ fn push_reason(err: &str) -> String {
 
 fn push_delay_secs(attempt: i32, reason: &str) -> i64 {
     if reason == REJECTED_PLAIN {
-        PUSH_BACKOFF_MAX_SECS
+        REJECTED_RETRY_SECS
     } else {
         push_backoff_secs(attempt)
     }
@@ -868,11 +869,15 @@ async fn enqueue_push(
     delay_secs: i64,
 ) {
     let reason: String = error.chars().take(500).collect();
+    // Outbound contract §2: mint the idempotency key when the delivery event is queued, so a
+    // re-enqueue of the same failure can never mint two deliveries (the UNIQUE column enforces it).
+    let event_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO coreswift_push_queue (aid, payload, last_error, next_retry_at, lead_id) \
-         VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5)",
+        "INSERT INTO coreswift_push_queue (aid, event_id, payload, last_error, next_retry_at, lead_id) \
+         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6)",
     )
     .bind(aid)
+    .bind(event_id)
     .bind(body)
     .bind(&reason)
     .bind(delay_secs as f64)

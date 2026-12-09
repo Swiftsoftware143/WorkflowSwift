@@ -95,54 +95,39 @@ pub async fn dispatch_integration(
     )
     .await?;
 
-    let result = forward_dispatch(&state.db, target_id, aid, &payload).await;
+    // Contract §4: never block the caller on the destination. Save the job and return; the outbound
+    // worker delivers it (30 s tick, fleet retry ladder) and records the outcome against the target's
+    // daily quota there. The security gate (domain allowlist + daily limit) stays HERE, before the
+    // queue, so a disallowed or over-limit destination is refused up front. `dispatched`/`target_id`
+    // are kept for callers (n8n) that read them; `queued` + `delivery_id` carry the new async truth.
+    let event_id = Uuid::new_v4();
+    let envelope = crate::outbound::build_envelope(
+        "integration.dispatch",
+        event_id,
+        aid,
+        json!({}),
+        payload.clone(),
+        vec![],
+        json!({ "target_id": target_id }),
+    );
+    let delivery_id = crate::outbound::enqueue(
+        &state,
+        aid,
+        "integration_target",
+        event_id,
+        Some(target_id),
+        &delivery_url,
+        &envelope,
+        Some(&payload),
+    )
+    .await?;
 
-    // Every attempt the guard allowed is counted against the target's daily quota, whichever way
-    // it ends — that row is what check_daily_limit reads on the next call.
-    match result {
-        Ok(result) => {
-            let status = result.get("status").and_then(|v| v.as_u64());
-            webhook_security::record_delivery(
-                &state.db,
-                &target_id,
-                &aid,
-                &delivery_url,
-                if status.is_some_and(|s| (200..300).contains(&s)) {
-                    "success"
-                } else {
-                    "rejected"
-                },
-                status.map(|s| s as i32),
-                None,
-            )
-            .await;
-
-            Ok(Json(json!({
-                "dispatched": true,
-                "target_id": target_id_str,
-                "status": status,
-                // Which credential authenticated the outbound request: "target" (the row's own key),
-                // "provider" (the account provider_keys fallback) or "none". Surfaced here as well as
-                // in the executor's step result so an operator can see who won without a packet capture.
-                "credential_source": result.get("credential_source"),
-                "response": result.get("body"),
-            })))
-        }
-        Err(e) => {
-            webhook_security::record_delivery(
-                &state.db,
-                &target_id,
-                &aid,
-                &delivery_url,
-                "failed",
-                None,
-                Some(&e),
-            )
-            .await;
-
-            Err(AppError::Internal(format!("Dispatch failed: {}", e)))
-        }
-    }
+    Ok(Json(json!({
+        "dispatched": true,
+        "queued": true,
+        "delivery_id": delivery_id,
+        "target_id": target_id_str,
+    })))
 }
 
 /// Internal: forward a payload to an integration target.

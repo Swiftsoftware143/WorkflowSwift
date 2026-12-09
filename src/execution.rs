@@ -1359,7 +1359,11 @@ async fn walk(
 
         let result = match step_type.as_str() {
             "integration_dispatch" | "integration" => {
-                // Dispatch to the configured integration target using stored API key
+                // Dispatch to the configured integration target using stored API key. Contract §4:
+                // a workflow step must never hang on the destination — enqueue and let the outbound
+                // worker deliver (with the fleet retry ladder). The run-log shape is preserved
+                // (step/type/status/target_id); `status` is now "queued" because the call has left
+                // the request path.
                 if let Some(target_id) = step.integration_target_id {
                     let dispatch_payload = json!({
                         "contact": contact,
@@ -1370,30 +1374,55 @@ async fn walk(
                         "context": context,
                     });
 
-                    match crate::handlers::integration_dispatch_handler::forward_dispatch(
-                        &state.db,
-                        target_id,
+                    let event_id = Uuid::new_v4();
+                    let envelope = crate::outbound::build_envelope(
+                        "integration.dispatch",
+                        event_id,
                         aid,
-                        &dispatch_payload,
+                        dispatch_payload
+                            .get("contact")
+                            .cloned()
+                            .unwrap_or_else(|| json!({})),
+                        dispatch_payload
+                            .get("data")
+                            .cloned()
+                            .unwrap_or_else(|| json!({})),
+                        vec![],
+                        json!({
+                            "target_id": target_id,
+                            "campaign_slug": dispatch_payload.get("campaign_slug").cloned().unwrap_or(Value::Null),
+                            "source_entry_id": dispatch_payload.get("source_entry_id").cloned().unwrap_or(Value::Null),
+                        }),
+                    );
+
+                    match crate::outbound::enqueue(
+                        state,
+                        aid,
+                        "integration_target",
+                        event_id,
+                        Some(target_id),
+                        &target_id.to_string(),
+                        &envelope,
+                        Some(&dispatch_payload),
                     )
                     .await
                     {
-                        Ok(resp) => {
+                        Ok(delivery_id) => {
                             json!({
                                 "step": i,
                                 "type": "integration_dispatch",
-                                "status": "completed",
+                                "status": "queued",
                                 "target_id": target_id.to_string(),
-                                "response": resp,
+                                "delivery_id": delivery_id.to_string(),
                             })
                         }
                         Err(e) => {
-                            tracing::warn!("Integration dispatch step {} failed: {}", i, e);
+                            tracing::warn!("Integration dispatch step {} enqueue failed: {}", i, e);
                             json!({
                                 "step": i,
                                 "type": "integration_dispatch",
                                 "status": "error",
-                                "error": e,
+                                "error": e.to_string(),
                             })
                         }
                     }
@@ -1537,7 +1566,10 @@ async fn walk(
                         n8n_url.trim_end_matches('/'),
                         wf_id
                     );
-                    let client = reqwest::Client::new();
+                    let client = reqwest::Client::builder()
+                        .timeout(std::time::Duration::from_secs(30))
+                        .build()
+                        .expect("http client");
                     let mut req = client.post(&webhook_url).json(&n8n_payload);
                     if !n8n_api_key.is_empty() {
                         req = req.header("X-API-Key", n8n_api_key);
