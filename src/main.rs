@@ -139,53 +139,60 @@ async fn main() {
     )
     .await;
 
-    // Kanban t_7863696b: every account that exists today holds a key it can view. One-time (a
-    // `fleet_data_backfills` marker gates it) so an account whose keys were deliberately revoked is
-    // never re-minted behind its back.
-    match crate::handlers::integration_center_handler::backfill_missing_keys(&pool).await {
-        Ok(n) => tracing::info!(minted = n, "account API keys: backfill complete"),
-        Err(e) => tracing::warn!(error = ?e, "account API keys: backfill skipped"),
-    }
+    // The four boot backfills below read and write ACROSS tenants (they converge every account's
+    // keys and secrets), so they run in the SERVICE scope — the app role is now RLS-bound and an
+    // unscoped (fail-closed) connection would see no accounts at all. The payment-provider seal
+    // further down runs on the OWNER pool, which is BYPASSRLS and needs no scope.
+    db::service_scope(async {
+        // Kanban t_7863696b: every account that exists today holds a key it can view. One-time (a
+        // `fleet_data_backfills` marker gates it) so an account whose keys were deliberately revoked is
+        // never re-minted behind its back.
+        match crate::handlers::integration_center_handler::backfill_missing_keys(&pool).await {
+            Ok(n) => tracing::info!(minted = n, "account API keys: backfill complete"),
+            Err(e) => tracing::warn!(error = ?e, "account API keys: backfill skipped"),
+        }
 
-    // Kanban t_6c39f2b6: every account also holds a PROGRAMMATIC key it can view — the
-    // `workflowswift_…` row in `api_keys` that `auth::api_key_auth::authenticate` actually verifies.
-    // One-time (its own `fleet_data_backfills` marker) so a deliberately revoked key is never
-    // re-minted behind the account's back.
-    match crate::handlers::api_key_handler::backfill_programmatic_keys(&pool).await {
-        Ok(n) => tracing::info!(
-            minted = n,
-            "account programmatic API keys: backfill complete"
-        ),
-        Err(e) => tracing::warn!(error = ?e, "account programmatic API keys: backfill skipped"),
-    }
+        // Kanban t_6c39f2b6: every account also holds a PROGRAMMATIC key it can view — the
+        // `workflowswift_…` row in `api_keys` that `auth::api_key_auth::authenticate` actually verifies.
+        // One-time (its own `fleet_data_backfills` marker) so a deliberately revoked key is never
+        // re-minted behind the account's back.
+        match crate::handlers::api_key_handler::backfill_programmatic_keys(&pool).await {
+            Ok(n) => tracing::info!(
+                minted = n,
+                "account programmatic API keys: backfill complete"
+            ),
+            Err(e) => tracing::warn!(error = ?e, "account programmatic API keys: backfill skipped"),
+        }
 
-    // CoreSwift hash contract (key_hash = sha256_hex) — converge every sealed legacy row in place,
-    // once. Runs AFTER migrations (the partial unique index) and after the mint backfills; it only
-    // rewrites key_hash, so it cannot interact with the index. The unsealed live key is left on
-    // argon2 and still works through the dual-read resolver.
-    match crate::handlers::api_key_handler::migrate_sha256_key_hashes(&pool).await {
-        Ok(n) => tracing::info!(
-            migrated = n,
-            "api_keys sha256 hash contract: sealed rows migrated"
-        ),
-        Err(e) => tracing::warn!(error = ?e, "api_keys sha256 hash contract: migration skipped"),
-    }
+        // CoreSwift hash contract (key_hash = sha256_hex) — converge every sealed legacy row in place,
+        // once. Runs AFTER migrations (the partial unique index) and after the mint backfills; it only
+        // rewrites key_hash, so it cannot interact with the index. The unsealed live key is left on
+        // argon2 and still works through the dual-read resolver.
+        match crate::handlers::api_key_handler::migrate_sha256_key_hashes(&pool).await {
+            Ok(n) => tracing::info!(
+                migrated = n,
+                "api_keys sha256 hash contract: sealed rows migrated"
+            ),
+            Err(e) => tracing::warn!(error = ?e, "api_keys sha256 hash contract: migration skipped"),
+        }
 
-    // At-rest seal for the system-mail credential (kanban t_a794cb09). All three writers of the
-    // `admin_settings.email` row seal before they store; this is what converges a row that arrives
-    // plaintext from a database restored out of an older dump (or from a writer added later).
-    // Never fatal: a broken credential row must not stop the app booting.
-    match crate::email::seal_legacy_config_secrets(&pool).await {
-        Ok(0) => {}
-        Ok(n) => tracing::warn!(
-            rows = n,
-            "admin_settings.email: sealed legacy plaintext credential(s) at rest"
-        ),
-        Err(e) => tracing::error!(
-            "admin_settings.email credential backfill failed (plaintext may remain at rest): {}",
-            e
-        ),
-    }
+        // At-rest seal for the system-mail credential (kanban t_a794cb09). All three writers of the
+        // `admin_settings.email` row seal before they store; this is what converges a row that arrives
+        // plaintext from a database restored out of an older dump (or from a writer added later).
+        // Never fatal: a broken credential row must not stop the app booting.
+        match crate::email::seal_legacy_config_secrets(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::warn!(
+                rows = n,
+                "admin_settings.email: sealed legacy plaintext credential(s) at rest"
+            ),
+            Err(e) => tracing::error!(
+                "admin_settings.email credential backfill failed (plaintext may remain at rest): {}",
+                e
+            ),
+        }
+    })
+    .await;
 
     // At-rest seal for the payment-provider credentials (kanban t_6104de65). `payment_providers`
     // holds two money-bearing credentials — the provider's secret key and the endpoint's webhook
@@ -340,7 +347,14 @@ async fn main() {
             state.clone(),
             crate::auth::boundary::require_credential,
         ))
-        .layer(CorsLayer::permissive());
+        .layer(CorsLayer::permissive())
+        // The OUTERMOST layer: stamp the database scope on the request before anything (including
+        // the credential boundary and `auth_middleware`) touches the pool. `db_scope_middleware`
+        // sets the SERVICE scope by default and `auth_middleware` narrows a customer request to its
+        // tenant — see that function for the full contract.
+        .layer(axum::middleware::from_fn(
+            crate::auth::middleware::db_scope_middleware,
+        ));
 
     let addr = format!("{}:{}", config.host, config.port);
     tracing::info!("Starting WorkflowSwift API server on {}", addr);

@@ -41,18 +41,21 @@ pub const SWEEP_BATCH: i64 = 50;
 /// logged and the loop continues — a janitor must never take the app down.
 pub fn spawn_probe_sweeper(pool: PgPool) {
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(Duration::from_secs(SWEEP_INTERVAL_SECS));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            // The first tick fires immediately, so a deploy retires the backlog without waiting
-            // six hours.
-            ticker.tick().await;
-            match sweep_once(&pool).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(retired = n, "probe workspace sweep"),
-                Err(e) => tracing::warn!(error = %e, "probe workspace sweep failed"),
+        crate::db::service_scope(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(SWEEP_INTERVAL_SECS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                // The first tick fires immediately, so a deploy retires the backlog without waiting
+                // six hours.
+                ticker.tick().await;
+                match sweep_once(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(retired = n, "probe workspace sweep"),
+                    Err(e) => tracing::warn!(error = %e, "probe workspace sweep failed"),
+                }
             }
-        }
+        })
+        .await
     });
 }
 

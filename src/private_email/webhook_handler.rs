@@ -634,10 +634,12 @@ async fn ingest(state: &AppState, d: Delivery) -> ApiResult<Json<serde_json::Val
     if message_created {
         let st = state.clone();
         tokio::spawn(async move {
-            let rungs = crate::private_email::storage::evaluate_and_notify(&st, tenant_id).await;
-            if !rungs.is_empty() {
-                tracing::info!(tenant = %tenant_id, rungs = ?rungs, "storage reminder queued after an inbound delivery");
-            }
+            crate::db::tenant_scope(tenant_id, async move {
+                let rungs = crate::private_email::storage::evaluate_and_notify(&st, tenant_id).await;
+                if !rungs.is_empty() {
+                    tracing::info!(tenant = %tenant_id, rungs = ?rungs, "storage reminder queued after an inbound delivery");
+                }
+            }).await;
         });
     }
 

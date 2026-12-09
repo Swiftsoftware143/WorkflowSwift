@@ -112,10 +112,39 @@ pub async fn auth_middleware(
         _ => return Err(AppError::Unauthorized),
     }
 
+    let is_super = claims.perm_is_super_admin.unwrap_or(false);
+    let aid = claims.aid.clone();
     let mut req = req;
     req.extensions_mut().insert(claims);
 
-    Ok(next.run(req).await)
+    // Narrow to the caller's tenant scope (or keep the service scope for a platform admin) before
+    // the handler runs. The request entered this layer in the SERVICE scope (set by the outermost
+    // `db_scope_middleware`), which is what let `authenticate`/`account_is_live`/`user_grant`
+    // resolve WHO the caller is cross-tenant; from here the handler's data access is bound to one
+    // tenant by RLS. A platform admin is cross-tenant BY DESIGN (the operator console lists every
+    // tenant), so it keeps the service scope.
+    let scope_result = if is_super {
+        crate::db::service_scope(next.run(req)).await
+    } else {
+        match uuid::Uuid::parse_str(aid.trim()) {
+            Ok(tenant) => crate::db::tenant_scope(tenant, next.run(req)).await,
+            Err(_) => crate::db::tenant_scope(uuid::Uuid::nil(), next.run(req)).await, // fail closed
+        }
+    };
+
+    Ok(scope_result)
+}
+
+/// The OUTERMOST database scope (mounted on the full app in `main`, outside the credential
+/// boundary). Every request starts in the SERVICE scope — cross-tenant, exactly the pre-RLS
+/// app-layer behaviour — and `auth_middleware` narrows an authenticated customer request to its
+/// tenant before any handler runs. The service default is what lets the public auth door
+/// (register/login/reset) create rows for a tenant that does not exist yet, and lets the auth
+/// checks themselves resolve the caller before the tenant is known. A request that reaches a
+/// customer-data handler WITHOUT passing `auth_middleware` is a mounting defect, not a widening:
+/// those handlers are all inside the unconditional-auth router.
+pub async fn db_scope_middleware(req: Request, next: Next) -> Response {
+    crate::db::service_scope(next.run(req)).await
 }
 
 /// Is `aid` a live account — present AND not suspended?

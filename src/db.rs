@@ -1,6 +1,102 @@
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
+use uuid::Uuid;
+
+// ── THE TENANT SCOPE ──────────────────────────────────────────────────────────────────────────────
+// Row-level security reads two session variables that every connection checkout is stamped with:
+//   * `app.tenant_id` = the caller's tenant (a customer request) — only that tenant's rows exist
+//   * `app.service`   = 'on' (system work: boot backfills, background workers, the public auth
+//     door, platform-admin reads) — cross-tenant BY DESIGN
+// NO SCOPE AT ALL is fail-closed on purpose: the acquire hook writes an empty tenant with service
+// off, and `tenant_id = NULL` matches no row. A query that escapes the request scope therefore
+// reads NOTHING rather than everything — never flip the default to the service arm.
+tokio::task_local! {
+    static SCOPE: Scope;
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Scope {
+    tenant: Option<Uuid>,
+    service: bool,
+}
+
+/// Run `fut` with every database read/write bound to `tenant` (a customer request).
+pub async fn tenant_scope<F, T>(tenant: Uuid, fut: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    SCOPE
+        .scope(
+            Scope {
+                tenant: Some(tenant),
+                service: false,
+            },
+            fut,
+        )
+        .await
+}
+
+/// Run `fut` with every database read/write in the SERVICE scope: boot backfills, background
+/// workers, the public auth door and the platform-admin surface. Cross-tenant BY DESIGN — never
+/// wrap a customer request in it.
+pub async fn service_scope<F, T>(fut: F) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    SCOPE
+        .scope(
+            Scope {
+                tenant: None,
+                service: true,
+            },
+            fut,
+        )
+        .await
+}
+
+/// The scope currently in force, if any (used by [`spawn_scoped`] and by tests).
+pub fn current_scope() -> Option<(Option<Uuid>, bool)> {
+    SCOPE.try_with(|s| (s.tenant, s.service)).ok()
+}
+
+/// `tokio::spawn`, carrying the CURRENT scope into the new task.
+///
+/// A tokio task-local does not cross a `spawn` boundary, so a handler that enqueues work with a
+/// plain `tokio::spawn` would start in the fail-closed scope and every tenant write would be
+/// refused by the policy. Every spawn from a request path goes through here.
+pub fn spawn_scoped<F>(fut: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match SCOPE.try_with(|s| *s).ok() {
+        Some(scope) => tokio::spawn(SCOPE.scope(scope, fut)),
+        None => tokio::spawn(fut),
+    }
+}
+
+/// Write the scope into the session variables on one pooled connection. Called from the request
+/// pool's `before_acquire` hook on EVERY checkout, so a connection recycled across tenants can
+/// never leak the previous tenant's scope.
+async fn apply_scope(conn: &mut sqlx::PgConnection) -> std::result::Result<(), sqlx::Error> {
+    let (tenant, service) = match SCOPE.try_with(|s| *s).ok() {
+        Some(s) => (
+            s.tenant.map(|t| t.to_string()).unwrap_or_default(),
+            if s.service { "on" } else { "off" },
+        ),
+        // No declared scope: fail closed. Empty tenant + service off matches no row.
+        None => (String::new(), "off"),
+    };
+    sqlx::query(
+        "SELECT set_config('app.tenant_id', $1, false), set_config('app.service', $2, false)",
+    )
+    .bind(tenant)
+    .bind(service)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
 
 /// The role name carried by a connection URL, for the boot log. Never the password.
 pub fn role_of(url: &str) -> String {
@@ -17,6 +113,9 @@ pub async fn connect(database_url: &str, min_connections: u32, max_connections: 
     match PgPoolOptions::new()
         .min_connections(min_connections)
         .max_connections(max_connections)
+        .before_acquire(|conn, _meta| {
+            Box::pin(async move { apply_scope(conn).await.map(|()| true) })
+        })
         .connect_with(options)
         .await
     {

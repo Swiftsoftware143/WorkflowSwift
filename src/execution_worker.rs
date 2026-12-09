@@ -55,23 +55,28 @@ pub fn spawn(state: AppState) {
         .unwrap_or(5);
 
     tokio::spawn(async move {
-        tracing::info!(
-            interval_secs,
-            "execution worker started — delay/wait steps advance on their due_date"
-        );
+        crate::db::service_scope(async move {
+            tracing::info!(
+                interval_secs,
+                "execution worker started — delay/wait steps advance on their due_date"
+            );
 
-        // Steps that already failed to advance are logged once, not every tick:
-        // a stuck row must not turn into a log flood.
-        let mut reported: HashSet<Uuid> = HashSet::new();
+            // Steps that already failed to advance are logged once, not every tick:
+            // a stuck row must not turn into a log flood.
+            let mut reported: HashSet<Uuid> = HashSet::new();
 
-        loop {
-            match tick(&state, &mut reported).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(advanced = n, "execution worker advanced waiting steps"),
-                Err(e) => tracing::error!(error = %e, "execution worker tick failed"),
+            loop {
+                match tick(&state, &mut reported).await {
+                    Ok(0) => {}
+                    Ok(n) => {
+                        tracing::info!(advanced = n, "execution worker advanced waiting steps")
+                    }
+                    Err(e) => tracing::error!(error = %e, "execution worker tick failed"),
+                }
+                tokio::time::sleep(Duration::from_secs(interval_secs)).await;
             }
-            tokio::time::sleep(Duration::from_secs(interval_secs)).await;
-        }
+        })
+        .await
     });
 }
 

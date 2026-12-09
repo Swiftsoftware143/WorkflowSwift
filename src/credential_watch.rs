@@ -95,18 +95,22 @@ const SELECTOR: &str = r#"
 /// down.
 pub fn spawn_credential_watch(state: AppState) {
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(WATCH_INTERVAL_SECS));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            // The first tick fires immediately, so a deploy reports the existing backlog instead of
-            // waiting a quarter of an hour.
-            ticker.tick().await;
-            match alert_once(&state).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(reported = n, "undelivered-credential alert"),
-                Err(e) => tracing::warn!(error = %e, "undelivered-credential watch failed"),
+        crate::db::service_scope(async move {
+            let mut ticker =
+                tokio::time::interval(std::time::Duration::from_secs(WATCH_INTERVAL_SECS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                // The first tick fires immediately, so a deploy reports the existing backlog instead of
+                // waiting a quarter of an hour.
+                ticker.tick().await;
+                match alert_once(&state).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(reported = n, "undelivered-credential alert"),
+                    Err(e) => tracing::warn!(error = %e, "undelivered-credential watch failed"),
+                }
             }
-        }
+        })
+        .await
     });
 }
 

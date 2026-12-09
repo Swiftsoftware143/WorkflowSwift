@@ -960,144 +960,149 @@ fn spawn_capture_push_inner(
     status: Option<String>,
 ) {
     tokio::spawn(async move {
-        let settings = load_sync_settings(&state, aid).await;
-        if !settings.enabled {
-            tracing::debug!(%aid, "coreswift sync off for this account; capture stays local");
-            return;
-        }
+        crate::db::tenant_scope(aid, async move {
+            let settings = load_sync_settings(&state, aid).await;
+            if !settings.enabled {
+                tracing::debug!(%aid, "coreswift sync off for this account; capture stays local");
+                return;
+            }
 
-        if !lead.is_pushable() {
-            record_sync(
-                &state.db,
-                lead_id,
-                "skipped",
-                Some("nothing to identify the lead"),
-            )
-            .await;
-            return;
-        }
-        if let Some(email) = lead.email.as_deref() {
-            if is_reserved_test_email(email) {
+            if !lead.is_pushable() {
                 record_sync(
                     &state.db,
                     lead_id,
                     "skipped",
-                    Some("reserved test address stays out of the hub"),
+                    Some("nothing to identify the lead"),
                 )
                 .await;
                 return;
             }
-        }
+            if let Some(email) = lead.email.as_deref() {
+                if is_reserved_test_email(email) {
+                    record_sync(
+                        &state.db,
+                        lead_id,
+                        "skipped",
+                        Some("reserved test address stays out of the hub"),
+                    )
+                    .await;
+                    return;
+                }
+            }
 
-        // The interest is what the customer actually responded to — the workflow's own name —
-        // carried verbatim as a tag, never renamed into a marketing vocabulary. Extra data points
-        // go in `fields` (the hub auto-provisions them as custom fields).
-        let workflow_name: Option<String> = match workflow_id {
-            Some(ws) => sqlx::query_scalar::<_, String>("SELECT name FROM workflows WHERE id = $1")
-                .bind(ws)
-                .fetch_optional(&state.db)
-                .await
-                .ok()
-                .flatten()
-                .map(|n| n.trim().to_string())
-                .filter(|n| !n.is_empty()),
-            None => None,
-        };
-        let mut fields = serde_json::Map::new();
-        // Arbitrary form answers go in FIRST, so a configured `field:<answer key>` mapping rule
-        // finds them in `fields`. The synthetic keys below are inserted AFTER, so they stay
-        // authoritative over any answer that happens to share their name.
-        for (key, value) in &lead.custom_fields {
-            fields.insert(key.clone(), value.clone());
-        }
-        if let Some(ws) = workflow_id {
-            fields.insert("workflow_id".into(), json!(ws.to_string()));
-        }
-        if let Some(name) = workflow_name.as_deref() {
-            fields.insert("workflow".into(), json!(name));
-        }
-        if let Some(s) = surface_id {
-            fields.insert("surface_id".into(), json!(s.to_string()));
-        }
-        if let Some(s) = status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            fields.insert("status".into(), json!(s));
-        }
-        if let Some(n) = lead
-            .notes
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            fields.insert("notes".into(), json!(n));
-        }
+            // The interest is what the customer actually responded to — the workflow's own name —
+            // carried verbatim as a tag, never renamed into a marketing vocabulary. Extra data points
+            // go in `fields` (the hub auto-provisions them as custom fields).
+            let workflow_name: Option<String> = match workflow_id {
+                Some(ws) => {
+                    sqlx::query_scalar::<_, String>("SELECT name FROM workflows WHERE id = $1")
+                        .bind(ws)
+                        .fetch_optional(&state.db)
+                        .await
+                        .ok()
+                        .flatten()
+                        .map(|n| n.trim().to_string())
+                        .filter(|n| !n.is_empty())
+                }
+                None => None,
+            };
+            let mut fields = serde_json::Map::new();
+            // Arbitrary form answers go in FIRST, so a configured `field:<answer key>` mapping rule
+            // finds them in `fields`. The synthetic keys below are inserted AFTER, so they stay
+            // authoritative over any answer that happens to share their name.
+            for (key, value) in &lead.custom_fields {
+                fields.insert(key.clone(), value.clone());
+            }
+            if let Some(ws) = workflow_id {
+                fields.insert("workflow_id".into(), json!(ws.to_string()));
+            }
+            if let Some(name) = workflow_name.as_deref() {
+                fields.insert("workflow".into(), json!(name));
+            }
+            if let Some(s) = surface_id {
+                fields.insert("surface_id".into(), json!(s.to_string()));
+            }
+            if let Some(s) = status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                fields.insert("status".into(), json!(s));
+            }
+            if let Some(n) = lead
+                .notes
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                fields.insert("notes".into(), json!(n));
+            }
 
-        let mut tags: Vec<String> = vec![
-            "workflowswift-lead".to_string(),
-            "source:workflowswift".to_string(),
-        ];
-        if let Some(src) = lead
-            .source
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            tags.push(format!("workflowswift:{src}"));
-        }
-        // The workflow name is the interest tag.
-        if let Some(name) = workflow_name.as_deref() {
-            tags.push(name.to_string());
-        }
-        // The lead's own tag names, verbatim, if any are assigned (tag_assignments -> tags).
-        if let Ok(rows) = sqlx::query_as::<_, (String,)>(
-            "SELECT t.name FROM tags t JOIN tag_assignments ta ON ta.tag_id = t.id \
+            let mut tags: Vec<String> = vec![
+                "workflowswift-lead".to_string(),
+                "source:workflowswift".to_string(),
+            ];
+            if let Some(src) = lead
+                .source
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                tags.push(format!("workflowswift:{src}"));
+            }
+            // The workflow name is the interest tag.
+            if let Some(name) = workflow_name.as_deref() {
+                tags.push(name.to_string());
+            }
+            // The lead's own tag names, verbatim, if any are assigned (tag_assignments -> tags).
+            if let Ok(rows) = sqlx::query_as::<_, (String,)>(
+                "SELECT t.name FROM tags t JOIN tag_assignments ta ON ta.tag_id = t.id \
              WHERE ta.entity_type = 'lead' AND ta.entity_id = $1",
-        )
-        .bind(lead_id)
-        .fetch_all(&state.db)
+            )
+            .bind(lead_id)
+            .fetch_all(&state.db)
+            .await
+            {
+                for (name,) in rows {
+                    tags.push(name);
+                }
+            }
+
+            // Copy trimmed, non-empty, first-seen-wins (dedup only collapses consecutive repeats).
+            let mut unique: Vec<String> = Vec::new();
+            for tag in tags {
+                let tag = tag.trim().to_string();
+                if !tag.is_empty() && !unique.contains(&tag) {
+                    unique.push(tag);
+                }
+            }
+
+            let mut body = capture_sync_body(&lead, unique, Value::Object(fields));
+            apply_sync_settings(&mut body, &settings);
+
+            match push_body_to_hub(&state, aid, &body).await {
+                Ok(true) => record_sync(&state.db, lead_id, "pushed", None).await,
+                Ok(false) => {
+                    record_sync(
+                        &state.db,
+                        lead_id,
+                        "skipped",
+                        Some("CoreSwift is not connected for this account"),
+                    )
+                    .await
+                }
+                Err(e) => {
+                    let reason = push_reason(&e);
+                    enqueue_push(
+                        &state.db,
+                        aid,
+                        lead_id,
+                        &body,
+                        &reason,
+                        push_delay_secs(1, &reason),
+                    )
+                    .await;
+                    record_sync(&state.db, lead_id, "failed", Some(&reason)).await;
+                }
+            }
+        })
         .await
-        {
-            for (name,) in rows {
-                tags.push(name);
-            }
-        }
-
-        // Copy trimmed, non-empty, first-seen-wins (dedup only collapses consecutive repeats).
-        let mut unique: Vec<String> = Vec::new();
-        for tag in tags {
-            let tag = tag.trim().to_string();
-            if !tag.is_empty() && !unique.contains(&tag) {
-                unique.push(tag);
-            }
-        }
-
-        let mut body = capture_sync_body(&lead, unique, Value::Object(fields));
-        apply_sync_settings(&mut body, &settings);
-
-        match push_body_to_hub(&state, aid, &body).await {
-            Ok(true) => record_sync(&state.db, lead_id, "pushed", None).await,
-            Ok(false) => {
-                record_sync(
-                    &state.db,
-                    lead_id,
-                    "skipped",
-                    Some("CoreSwift is not connected for this account"),
-                )
-                .await
-            }
-            Err(e) => {
-                let reason = push_reason(&e);
-                enqueue_push(
-                    &state.db,
-                    aid,
-                    lead_id,
-                    &body,
-                    &reason,
-                    push_delay_secs(1, &reason),
-                )
-                .await;
-                record_sync(&state.db, lead_id, "failed", Some(&reason)).await;
-            }
-        }
     });
 }
 
@@ -1105,17 +1110,20 @@ fn spawn_capture_push_inner(
 /// tasks; a failure inside one sweep is logged and the loop continues.
 pub fn spawn_push_retry_worker(state: AppState) {
     tokio::spawn(async move {
-        let mut ticker =
-            tokio::time::interval(std::time::Duration::from_secs(PUSH_SWEEP_INTERVAL_SECS));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            ticker.tick().await;
-            match sweep_pushes_once(&state).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(retried = n, "coreswift push sweep"),
-                Err(e) => tracing::warn!(error = %e, "coreswift push sweep failed"),
+        crate::db::service_scope(async move {
+            let mut ticker =
+                tokio::time::interval(std::time::Duration::from_secs(PUSH_SWEEP_INTERVAL_SECS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                ticker.tick().await;
+                match sweep_pushes_once(&state).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(retried = n, "coreswift push sweep"),
+                    Err(e) => tracing::warn!(error = %e, "coreswift push sweep failed"),
+                }
             }
-        }
+        })
+        .await
     });
 }
 

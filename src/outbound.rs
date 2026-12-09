@@ -138,16 +138,20 @@ pub async fn enqueue(
 
 pub fn spawn_worker(state: AppState) {
     tokio::spawn(async move {
-        let mut ticker = tokio::time::interval(std::time::Duration::from_secs(WORKER_TICK_SECS));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            ticker.tick().await;
-            match sweep_once(&state).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(sent = n, "outbound delivery sweep"),
-                Err(e) => tracing::warn!(error = %e, "outbound delivery sweep failed"),
+        crate::db::service_scope(async move {
+            let mut ticker =
+                tokio::time::interval(std::time::Duration::from_secs(WORKER_TICK_SECS));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                ticker.tick().await;
+                match sweep_once(&state).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(sent = n, "outbound delivery sweep"),
+                    Err(e) => tracing::warn!(error = %e, "outbound delivery sweep failed"),
+                }
             }
-        }
+        })
+        .await
     });
 }
 
