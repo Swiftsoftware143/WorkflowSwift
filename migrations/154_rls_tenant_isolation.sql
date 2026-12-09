@@ -44,10 +44,15 @@ DECLARE
     n int := 0;
 BEGIN
     FOR t IN
-        SELECT table_name
-        FROM information_schema.columns
-        WHERE table_schema = 'public' AND column_name = 'tenant_id'
-        GROUP BY table_name
+        SELECT c.relname AS table_name
+        FROM pg_class c
+        JOIN pg_namespace ns ON ns.oid = c.relnamespace
+        WHERE ns.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND EXISTS (SELECT 1 FROM information_schema.columns ic
+                      WHERE ic.table_schema = 'public' AND ic.table_name = c.relname
+                        AND ic.column_name = 'tenant_id')
+        ORDER BY c.relname
     LOOP
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t.table_name);
         EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', t.table_name);
@@ -144,7 +149,7 @@ BEGIN
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
-      AND c.relkind = 'r'
+      AND c.relkind IN ('r', 'p')
       AND (c.relname = 'accounts'
            OR EXISTS (SELECT 1 FROM information_schema.columns ic
                       WHERE ic.table_schema = 'public' AND ic.table_name = c.relname
