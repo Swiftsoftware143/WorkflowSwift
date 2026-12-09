@@ -31,6 +31,7 @@
 //! parity tools (kanban t_8df5d174, [`parity`]) add the action and CRUD families that close the
 //! "every UI action reachable by key" rule. Nothing can close or erase an account.
 
+pub mod onboarding;
 pub mod parity;
 pub mod tools;
 
@@ -82,7 +83,10 @@ impl CredentialResolver for KeyResolver {
     async fn resolve(&self, bearer: &str) -> Result<Caller, AuthError> {
         match api_key_auth::authenticate(&self.state, bearer, &Method::POST).await {
             // The key's own row allows a write scope: the account's full credential.
-            Ok(claims) => Ok(caller(&claims, Role::Workspace)),
+            // Its ROLE is derived from the owning user's live row (admin when the owner
+            // is super_admin, else workspace) — a key is still never a SESSION, so the
+            // admin role is the DB-derived one, not a claim.
+            Ok(claims) => Ok(caller(&claims, resolve_role(&self.state, &claims).await)),
             // A key restricted to reads answers 403 on the write-scope probe. That is a valid
             // credential with less reach, not a bad one.
             Err(AppError::Forbidden(_)) => {
@@ -96,6 +100,30 @@ impl CredentialResolver for KeyResolver {
             Err(AppError::Database(_)) => Err(AuthError::Unavailable("database".into())),
             Err(_) => Err(AuthError::Invalid),
         }
+    }
+}
+
+/// A write-scoped key whose OWNING USER is `perm_is_super_admin` may reach the door's
+/// operator-only tools. The key itself is never an admin SESSION (its claims always carry
+/// `perm_is_super_admin = false`), so the role is read from the live `users` row — exactly
+/// the fallback the REST admin middleware performs for API keys. A read-scoped key stays
+/// read-only regardless of its owner.
+async fn resolve_role(state: &AppState, claims: &crate::auth::models::Claims) -> Role {
+    let Ok(user_id) = uuid::Uuid::parse_str(&claims.sub) else {
+        return Role::Workspace;
+    };
+    let is_admin: bool =
+        sqlx::query_scalar::<_, bool>("SELECT perm_is_super_admin FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(false);
+    if is_admin {
+        Role::Admin
+    } else {
+        Role::Workspace
     }
 }
 
@@ -132,6 +160,7 @@ pub fn build_door(state: &AppState) -> Door {
     let registry: Registry = {
         let mut reg: Registry = tools::registry(state.db.clone());
         reg = parity::register(reg, state.clone());
+        reg = onboarding::register(reg, state.clone());
         reg
     };
     Door::builder(

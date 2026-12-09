@@ -318,6 +318,21 @@ pub fn create_router(state: AppState) -> Router {
             delete(handlers::industry_handler::remove_account_industry),
         );
 
+    // Onboarding questionnaire (kanban t_dbdeab02): the customer wizard reads the
+    // published form, answers its questions and reads its own status. Tenant-scoped —
+    // every handler keys off `claims.aid`.
+    let onboarding_routes = Router::new()
+        .route("/form", get(handlers::onboarding_handler::get_form))
+        .route(
+            "/answers",
+            get(handlers::onboarding_handler::get_answers)
+                .post(handlers::onboarding_handler::submit_answers),
+        )
+        .route(
+            "/status",
+            get(handlers::onboarding_handler::onboarding_status),
+        );
+
     let user_routes = Router::new()
         .route("/", get(handlers::user_handler::list_users))
         .route("/invite", post(handlers::user_handler::invite_user))
@@ -1054,6 +1069,34 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/site",
             get(handlers::site_handler::get_site).put(handlers::site_handler::update_site),
+        )
+        // Onboarding questionnaire administration (kanban t_dbdeab02). The form and its
+        // questions are DATA, edited here + in the admin console + the MCP door; publishing
+        // is explicit and an account keeps the version it answered.
+        .route(
+            "/onboarding",
+            get(handlers::onboarding_handler::admin_get_form),
+        )
+        .route(
+            "/onboarding/questions",
+            post(handlers::onboarding_handler::admin_create_question),
+        )
+        .route(
+            "/onboarding/questions/{id}",
+            put(handlers::onboarding_handler::admin_update_question)
+                .delete(handlers::onboarding_handler::admin_delete_question),
+        )
+        .route(
+            "/onboarding/reorder",
+            post(handlers::onboarding_handler::admin_reorder_questions),
+        )
+        .route(
+            "/onboarding/publish",
+            post(handlers::onboarding_handler::admin_publish_form),
+        )
+        .route(
+            "/onboarding/answers",
+            get(handlers::onboarding_handler::admin_get_answers),
         );
 
     let protected_routes = Router::new()
@@ -1078,6 +1121,7 @@ pub fn create_router(state: AppState) -> Router {
             post(handlers::account_template_handler::claim_library_template),
         )
         .nest("/accounts", account_routes)
+        .nest("/onboarding", onboarding_routes)
         .nest("/users", user_routes)
         .nest("/notify", notify_routes)
         .nest("/templates", template_routes)

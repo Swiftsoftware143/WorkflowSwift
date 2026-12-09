@@ -449,7 +449,7 @@ const LoginView = () => {
   // a silent no-op (`if(!f.email||!f.password) return;` now read ''). value=${...} makes it visible.
   const f = viewState('login_form', { email: '', password: '' });
   const submit = async (e) => { e.preventDefault(); if(!f.email||!f.password) return; S.loading=true; S.error=null; renderApp();
-    try { const r = await API.login(f.email, f.password); API.setAuth(r.token || r.access_token, r.user || r); f.email=''; f.password=''; S.sessionEnded=false; S.view='app'; refreshMe(); }
+    try { const r = await API.login(f.email, f.password); API.setAuth(r.token || r.access_token, r.user || r); f.email=''; f.password=''; S.sessionEnded=false; S.view='app'; refreshMe(); checkOnboarding(); }
     catch(err){ S.error=err.message; } S.loading=false; renderApp(); };
   return html`
     <div class="flex items-center justify-center min-h-screen px-4">

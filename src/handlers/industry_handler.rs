@@ -207,6 +207,50 @@ pub async fn set_account_industry(
         features::enforce_feature_limit(&state.db, aid, "max_industries", "Industries").await?;
     }
 
+    // Apply the industry: seed/reuse the dashboard, seed its widgets, link the
+    // account and (when primary) set `accounts.industry_slug`. The ONE writer for
+    // this tail, shared with the onboarding answer processor.
+    let dashboard_id = apply_industry(&state, aid, industry_slug, set_as_primary).await?;
+
+    Ok(Json(json!({
+        "industry_slug": industry_slug,
+        "dashboard_id": dashboard_id.to_string(),
+        "is_primary": set_as_primary,
+        "message": format!("Industry '{}' dashboard is ready", industry_slug)
+    })))
+}
+
+/// Apply an industry to an account: validate the slug, seed (or reuse) the industry
+/// dashboard and its default widgets, upsert the `account_industries` link and, when
+/// `set_as_primary`, set `accounts.industry_slug`. Returns the dashboard id.
+///
+/// This is the ONE writer for the industry-application tail. The picker
+/// (`set_account_industry`) calls it after its plan-limit / switch logic, and the
+/// onboarding answer processor calls it directly when the `industry` question is
+/// answered, so a fresh account and a switching account cannot disagree about what
+/// "applying an industry" means.
+pub async fn apply_industry(
+    state: &AppState,
+    aid: Uuid,
+    industry_slug: &str,
+    set_as_primary: bool,
+) -> ApiResult<Uuid> {
+    // Validate industry exists
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM template_categories WHERE slug = $1 AND is_active = true)",
+    )
+    .bind(industry_slug)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(false);
+
+    if !exists {
+        return Err(AppError::NotFound(format!(
+            "Industry '{}' not found",
+            industry_slug
+        )));
+    }
+
     // Get the human-readable category name for this industry
     let industry_name: String =
         sqlx::query_scalar("SELECT name FROM template_categories WHERE slug = $1")
@@ -216,7 +260,6 @@ pub async fn set_account_industry(
             .unwrap_or_else(|| industry_slug.to_string());
 
     // Dashboard name uses the human-readable category name, not the slug
-    // This keeps dashboard names in sync with template category names
     let dashboard_name = format!("{} Dashboard", industry_name);
     let dashboard_id = match sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM dashboards WHERE aid = $1 AND name = $2 LIMIT 1",
@@ -239,16 +282,13 @@ pub async fn set_account_industry(
             .bind(format!("Your {} dashboard", industry_name))
             .execute(&state.db)
             .await?;
-
-            seed_default_widgets_internal(&state, aid, id, industry_slug).await;
             id
         }
     };
 
-    // A dashboard that ALREADY existed was never seeded (only the freshly-created arm above was), so
-    // a tenant whose first seed failed — or whose dashboard predates the seed — kept an empty screen
-    // for good. The seed is idempotent, so calling it on both arms is safe.
-    seed_default_widgets_internal(&state, aid, dashboard_id, industry_slug).await;
+    // Idempotent: seeds a dashboard that already existed (whose first seed may have
+    // failed) exactly as it seeds a freshly-created one.
+    seed_default_widgets_internal(state, aid, dashboard_id, industry_slug).await;
 
     // Upsert into account_industries
     sqlx::query(
@@ -272,12 +312,7 @@ pub async fn set_account_industry(
             .await?;
     }
 
-    Ok(Json(json!({
-        "industry_slug": industry_slug,
-        "dashboard_id": dashboard_id.to_string(),
-        "is_primary": set_as_primary,
-        "message": format!("Industry '{}' dashboard is ready", industry_slug)
-    })))
+    Ok(dashboard_id)
 }
 
 /// DELETE /api/v1/accounts/industry/{slug} — remove an industry dashboard

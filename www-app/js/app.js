@@ -143,6 +143,7 @@ async function wsDelete(id) {
 const App = () => {
   if (S.view === 'login') return S.showRegister ? html`<${RegisterView} />` : html`<${LoginView} />`;
   if (S.view === 'pick') return html`<${IndustryPickerView} />`;
+  if (S.view === 'onboarding') return html`<${OnboardingView} />`;
 
   if (!S.accIndustry && !S.loading) loadAccountIndustry();
   if (API.isLoggedIn && !WS.tried) loadWsSwitcher();
@@ -256,4 +257,7 @@ renderApp();
   // name/company/level/picture, so this is what puts the REAL plan name in the level badge — never
   // the role word "User".
   if (API.isLoggedIn) refreshMe();
+  // Route a signed-in account that still needs onboarding (no industry, or a required
+  // answer missing) into the wizard — the persistent "choose your industry" prompt.
+  if (API.isLoggedIn) checkOnboarding();
 })();

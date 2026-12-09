@@ -395,7 +395,7 @@ const tabs=[
   {id:'support',label:'🎫 Support',subs:['Tickets']},
   {id:'profile',label:'👤 Profile & Account',subs:['My Profile','Team','Plans & Credits','Email Branding','Invoices','Payments','Checkout Sessions']},
   {id:'comms',label:'📧 Communications',subs:['Webhooks']},
-  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Credit Packs','Surfaces','Email Templates','Template Library','Industry Sources','Site Config','Feedback']},
+  {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Plan Requests','Credit Packs','Surfaces','Email Templates','Template Library','Industry Sources','Onboarding','Site Config','Feedback']},
 ];
 
 function sidebar(){
@@ -603,6 +603,7 @@ function content(){
     // account already holds. Both controls write data (migration 144), never code.
     else if(s==='template-library')renderAdminTemplateLibrary(c);
     else if(s==='industry-sources')renderIndustrySources(c);
+    else if(s==='onboarding')renderOnboarding(c);
     else if(s==='site-config')renderSiteConfig(c);
     else if(s==='feedback')renderFeedback(c);
   }
