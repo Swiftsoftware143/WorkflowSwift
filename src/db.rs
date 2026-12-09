@@ -460,3 +460,79 @@ pub async fn run_migrations(pool: &PgPool) {
         failures.len()
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pool configured EXACTLY like [`connect`] (both hooks), but built with
+    /// `connect_lazy_with` and `min_connections(0)` so the FIRST checkout necessarily CREATES the
+    /// connection. That is the path a `before_acquire`-only pool leaves fail-closed (kanban
+    /// t_9c89e061): `sqlx` runs `after_connect` from `PoolInner::connect` on the fresh connection
+    /// and `before_acquire` only from `check_idle_conn`, so a first checkout on a lazy pool (or
+    /// pool growth) is scoped ONLY by `after_connect`. Keep this wiring in sync with [`connect`].
+    fn fresh_lazy_pool(url: &str) -> PgPool {
+        let options: PgConnectOptions = url.parse().expect("bad TEST_DATABASE_URL");
+        PgPoolOptions::new()
+            .min_connections(0)
+            .max_connections(2)
+            .after_connect(|conn, _meta| Box::pin(async move { apply_scope(conn).await }))
+            .before_acquire(|conn, _meta| {
+                Box::pin(async move { apply_scope(conn).await.map(|()| true) })
+            })
+            .connect_lazy_with(options)
+    }
+
+    async fn read_scope(conn: &mut sqlx::PgConnection) -> (String, String) {
+        sqlx::query_as("SELECT current_setting('app.tenant_id'), current_setting('app.service')")
+            .fetch_one(conn)
+            .await
+            .expect("read scope GUCs")
+    }
+
+    /// Prove a NEWLY CREATED connection (not a reused idle one) is scoped. With
+    /// `min_connections(0)` + `connect_lazy_with` there is no warm-up connection, so the first
+    /// checkout creates the connection and only `after_connect` can stamp it. Skips (passes
+    /// vacuously) when `TEST_DATABASE_URL` is unset so CI stays green without a database.
+    #[tokio::test]
+    async fn newly_created_connection_is_scoped() {
+        let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+            eprintln!("skip: TEST_DATABASE_URL not set");
+            return;
+        };
+
+        // TENANT scope: first checkout creates the connection, after_connect must stamp it.
+        let tenant = Uuid::new_v4();
+        tenant_scope(tenant, async {
+            let pool = fresh_lazy_pool(&url);
+            let mut conn = pool
+                .acquire()
+                .await
+                .expect("first checkout creates connection");
+            let (guc_tenant, guc_service) = read_scope(&mut conn).await;
+            assert_eq!(
+                guc_tenant,
+                tenant.to_string(),
+                "tenant scope must be applied on a NEWLY created connection"
+            );
+            assert_eq!(guc_service, "off");
+        })
+        .await;
+
+        // SERVICE scope, same fresh-pool first-checkout proof.
+        service_scope(async {
+            let pool = fresh_lazy_pool(&url);
+            let mut conn = pool
+                .acquire()
+                .await
+                .expect("first checkout creates connection");
+            let (guc_tenant, guc_service) = read_scope(&mut conn).await;
+            assert_eq!(guc_tenant, "", "service scope leaves tenant empty");
+            assert_eq!(
+                guc_service, "on",
+                "service scope must be applied on a NEWLY created connection"
+            );
+        })
+        .await;
+    }
+}
