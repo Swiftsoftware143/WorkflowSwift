@@ -2,6 +2,15 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
+/// The role name carried by a connection URL, for the boot log. Never the password.
+pub fn role_of(url: &str) -> String {
+    url.split("://")
+        .nth(1)
+        .and_then(|rest| rest.split(':').next())
+        .unwrap_or("?")
+        .to_string()
+}
+
 pub async fn connect(database_url: &str, min_connections: u32, max_connections: u32) -> PgPool {
     let options: PgConnectOptions = database_url.parse().expect("Invalid DATABASE_URL format");
 

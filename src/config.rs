@@ -5,6 +5,13 @@ pub struct AppConfig {
     pub host: String,
     pub port: u16,
     pub database_url: String,
+    /// The OWNING role's URL, used ONLY by the migration runner and the boot DDL guards
+    /// (ARCHITECTURE D4; kanban PART B step 3). `database_url` is the non-owner runtime role
+    /// (`workflowswift_app`), which owns no table and cannot run DDL, so the row-level security
+    /// guarantee shipped in a later step actually binds the role serving customer traffic — an
+    /// app role that owns the tables it queries bypasses RLS (§6 trap #3). Falls back to
+    /// `database_url` so a host that has not split the roles yet still boots unchanged.
+    pub migration_database_url: String,
     pub jwt_secret: String,
     pub jwt_access_expiry: i64,
     pub jwt_refresh_expiry: i64,
@@ -60,6 +67,11 @@ impl AppConfig {
 
         let database_url =
             env::var("DATABASE_URL").expect("DATABASE_URL environment variable is required");
+
+        let migration_database_url = match env::var("MIGRATION_DATABASE_URL") {
+            Ok(url) if !url.is_empty() => url,
+            _ => database_url.clone(),
+        };
 
         let jwt_secret =
             env::var("JWT_SECRET").expect("JWT_SECRET environment variable is required");
@@ -133,6 +145,7 @@ impl AppConfig {
             host,
             port,
             database_url,
+            migration_database_url,
             jwt_secret,
             jwt_access_expiry,
             jwt_refresh_expiry,

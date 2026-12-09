@@ -113,16 +113,31 @@ async fn main() {
         .init();
 
     let config = config::AppConfig::from_env();
+
+    // ARCHITECTURE D4 (PART B step 3): the OWNING role (`MIGRATION_DATABASE_URL`) runs the
+    // migration runner and the boot DDL guards, and nothing else. Customer queries run as the
+    // non-owner app role (`DATABASE_URL`), which owns no table and cannot run DDL — so the RLS
+    // guarantee shipped in a later step actually binds the role serving traffic (§6 trap #3).
+    tracing::info!(
+        runtime_role = %db::role_of(&config.database_url),
+        migration_role = %db::role_of(&config.migration_database_url),
+        "database roles: customer queries run as the non-owner app role; migrations run as the owner"
+    );
+
+    // The migration pool is dropped once the boot DDL is done, so no superuser connection lives
+    // beyond startup.
+    let migration_pool = db::connect(&config.migration_database_url, 1, 2).await;
+
+    // Run migrations using sqlx::query (no macro), on the OWNING role
+    tracing::info!("Running database migrations (as the owning role)...");
+    db::run_migrations(&migration_pool).await;
+
     let pool = db::connect(
         &config.database_url,
         config.db_min_connections,
         config.db_max_connections,
     )
     .await;
-
-    // Run migrations using sqlx::query (no macro)
-    tracing::info!("Running database migrations...");
-    db::run_migrations(&pool).await;
 
     // Kanban t_7863696b: every account that exists today holds a key it can view. One-time (a
     // `fleet_data_backfills` marker gates it) so an account whose keys were deliberately revoked is
@@ -180,8 +195,10 @@ async fn main() {
     // migration that arms the guard is recorded in `_migrations` and never re-runs) the only path
     // that can re-arm a guard constraint a restore dropped. Never fatal: a credential row must not
     // stop the app booting.
-    match crate::security::payment_provider_secrets::seal_legacy_payment_provider_secrets(&pool)
-        .await
+    match crate::security::payment_provider_secrets::seal_legacy_payment_provider_secrets(
+        &migration_pool,
+    )
+    .await
     {
         Ok(0) => {}
         Ok(n) => tracing::warn!(
@@ -193,6 +210,10 @@ async fn main() {
             e
         ),
     }
+
+    // Release the owning role's connections before serving — the app role must be the only one
+    // holding a pool for the lifetime of the process.
+    drop(migration_pool);
 
     // At-rest encryption posture for BYOK provider credentials. This belongs in the boot log:
     // without the master key, provider key writes fail closed, and that must be visible before
