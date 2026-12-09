@@ -218,6 +218,26 @@ async fn main() {
         ),
     }
 
+    // At-rest seal for the per-tenant n8n credential (kanban t_76bdbd74, PART-B step 7).
+    // `n8n_account_config.n8n_api_key` was the last live credential the PART-B audit found sitting
+    // in the clear. The signup door now seals before it binds; THIS is the half that converges the
+    // rows written before that change, and the only path that arms the guard constraint (there is
+    // no migration file for it, so a restore that drops it is re-armed here). Never fatal: a
+    // credential row must not stop the app booting.
+    match crate::security::n8n_credential_secrets::seal_legacy_n8n_credentials(&migration_pool)
+        .await
+    {
+        Ok(0) => {}
+        Ok(n) => tracing::warn!(
+            rows = n,
+            "n8n_account_config: sealed legacy plaintext credential(s) at rest"
+        ),
+        Err(e) => tracing::error!(
+            "n8n_account_config credential backfill failed (plaintext may remain at rest): {}",
+            e
+        ),
+    }
+
     // Release the owning role's connections before serving — the app role must be the only one
     // holding a pool for the lifetime of the process.
     drop(migration_pool);
