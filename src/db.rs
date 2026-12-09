@@ -77,7 +77,7 @@ where
 }
 
 /// Write the scope into the session variables on one pooled connection. Called from the request
-/// pool's `before_acquire` hook on EVERY checkout, so a connection recycled across tenants can
+/// pool's `after_connect` AND `before_acquire` hooks, so a connection recycled across tenants can
 /// never leak the previous tenant's scope.
 async fn apply_scope(conn: &mut sqlx::PgConnection) -> std::result::Result<(), sqlx::Error> {
     let (tenant, service) = match SCOPE.try_with(|s| *s).ok() {
@@ -107,12 +107,110 @@ pub fn role_of(url: &str) -> String {
         .to_string()
 }
 
+/// Boot gate (kanban t_5da1d79a): prove the DATABASE tenant-isolation posture before the process
+/// serves anything, and refuse to serve (exit 1) when it is broken. Runs on the OWNER pool
+/// (`MIGRATION_DATABASE_URL`, BYPASSRLS) because it is a whole-schema census over pg_catalog; it
+/// reads no customer rows and writes nothing.
+///
+/// Three things are asserted, in the order a breach would hide in:
+///   1. the RUNTIME role (`database_url`) is NOT a superuser and does NOT carry BYPASSRLS — a
+///      superuser/owner connection makes every RLS policy inert (ARCHITECTURE §6 trap #3), which
+///      is the exact failure this gate exists to stop;
+///   2. every tenant table (an ordinary or partitioned table in `public` with a `tenant_id`
+///      column) is ENABLE + FORCE row-level security — one missing FORCE is a table whose policy
+///      does not bind its owner, a silent cross-tenant hole;
+///   3. `accounts`, the ROOT tenant table (its `id` IS the tenant id, so its policy keys on `id`
+///      rather than `tenant_id`), is likewise ENABLE + FORCE.
+pub async fn verify_tenant_isolation(runtime_role: &str, owner_pool: &PgPool) {
+    // 1. the runtime role must be a login-only, non-owner role or RLS is silently inert.
+    let (rolsuper, rolbypassrls, rolcanlogin) = match sqlx::query_as::<_, (bool, bool, bool)>(
+        "SELECT rolsuper, rolbypassrls, rolcanlogin FROM pg_roles WHERE rolname = $1",
+    )
+    .bind(runtime_role)
+    .fetch_optional(owner_pool)
+    .await
+    {
+        Ok(Some(row)) => row,
+        _ => (true, true, false),
+    };
+    if rolsuper || rolbypassrls || !rolcanlogin {
+        tracing::error!(
+            role = %runtime_role,
+            rolsuper,
+            rolbypassrls,
+            rolcanlogin,
+            "TENANT ISOLATION GATE FAILED: the runtime role must be LOGIN, NOSUPERUSER, NOBYPASSRLS — a superuser or BYPASSRLS role makes every RLS policy inert"
+        );
+        std::process::exit(1);
+    }
+
+    // 2. every tenant table must be ENABLE + FORCE RLS.
+    let unprotected: Vec<String> = sqlx::query_scalar::<_, String>(
+        r#"
+        SELECT c.relname
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public'
+           AND c.relkind IN ('r','p')
+           AND c.relname NOT IN ('_migrations','_sqlx_migrations')
+           AND EXISTS (SELECT 1 FROM information_schema.columns ic
+                        WHERE ic.table_schema = 'public'
+                          AND ic.table_name = c.relname
+                          AND ic.column_name = 'tenant_id')
+           AND (c.relrowsecurity = false OR c.relforcerowsecurity = false)
+         ORDER BY c.relname
+        "#,
+    )
+    .fetch_all(owner_pool)
+    .await
+    .unwrap_or_default();
+    if !unprotected.is_empty() {
+        tracing::error!(
+            tables = %unprotected.join(", "),
+            "TENANT ISOLATION GATE FAILED: tenant table(s) without ENABLE + FORCE row-level security"
+        );
+        std::process::exit(1);
+    }
+
+    // 3. the accounts ROOT table (id-keyed policy) must be ENABLE + FORCE RLS too.
+    let (acct_rls, acct_force) = match sqlx::query_as::<_, (bool, bool)>(
+        "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'accounts'",
+    )
+    .fetch_optional(owner_pool)
+    .await
+    {
+        Ok(Some(row)) => row,
+        _ => (false, false),
+    };
+    if !(acct_rls && acct_force) {
+        tracing::error!(
+            "TENANT ISOLATION GATE FAILED: the accounts root table must be ENABLE + FORCE row-level security"
+        );
+        std::process::exit(1);
+    }
+
+    tracing::info!(
+        role = %runtime_role,
+        "tenant isolation gate: PASS — runtime role is LOGIN NOSUPERUSER NOBYPASSRLS and every tenant table is ENABLE + FORCE RLS"
+    );
+}
+
 pub async fn connect(database_url: &str, min_connections: u32, max_connections: u32) -> PgPool {
     let options: PgConnectOptions = database_url.parse().expect("Invalid DATABASE_URL format");
 
+    // The scope is registered on **`after_connect` AND `before_acquire`** — both are required.
+    // sqlx 0.8 runs `before_acquire` only from `check_idle_conn`, i.e. when an IDLE connection is
+    // checked out; `PoolInner::connect` runs `after_connect` and hands the NEW connection to the
+    // caller WITHOUT `before_acquire` (measured live across the fleet, kanban t_e063e2bc /
+    // t_848433a4). A pool that registers only `before_acquire` therefore scopes reused connections
+    // and leaves every newly-created one fail-closed: `app.tenant_id` empty, `app.service` unset,
+    // so every RLS policy answers 0 rows. Pool growth, the first requests after boot, and
+    // concurrency all take that path — the bug is invisible at low load and silently empties the
+    // response under load.
     match PgPoolOptions::new()
         .min_connections(min_connections)
         .max_connections(max_connections)
+        .after_connect(|conn, _meta| Box::pin(async move { apply_scope(conn).await }))
         .before_acquire(|conn, _meta| {
             Box::pin(async move { apply_scope(conn).await.map(|()| true) })
         })

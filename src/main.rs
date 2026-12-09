@@ -132,6 +132,12 @@ async fn main() {
     tracing::info!("Running database migrations (as the owning role)...");
     db::run_migrations(&migration_pool).await;
 
+    // Boot gate (kanban t_5da1d79a): refuse to serve if the tenant-isolation posture is broken —
+    // the runtime role must be LOGIN/NOSUPERUSER/NOBYPASSRLS (a superuser or BYPASSRLS role makes
+    // every RLS policy inert) and every tenant table ENABLE + FORCE RLS. Runs on the OWNER pool
+    // (a pg_catalog census) before any customer query is possible.
+    db::verify_tenant_isolation(&db::role_of(&config.database_url), &migration_pool).await;
+
     // PART-B step 8: converge every legacy `enc:v1:` credential row (pgp_sym under
     // PROVIDER_KEY_ENC_SECRET, and the JWT_SECRET-derived AES) onto the unified versioned envelope
     // (`enc:v2:<version>:`, AES-256-GCM under DATA_ENC_KEY_V<n>), then VALIDATE the at-rest guards.
