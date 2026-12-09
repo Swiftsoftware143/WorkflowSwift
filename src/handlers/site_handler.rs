@@ -1126,20 +1126,27 @@ mod tests {
     fn a_blank_legal_value_is_skipped_never_rendered() {
         let s = default_site_settings();
         let (targets, skipped) = plan(&s);
-        // On the host (served root present) the index is the only target; the three legal bodies
-        // are blank, so they are skipped with a reason and can never be blanked.
+        // A blank legal value must NEVER be planned — on this host or any other. That is the
+        // invariant this test exists for.
         let legal_targets = targets
             .iter()
             .filter(|(p, _)| p.ends_with(".html") && !p.ends_with("index.html"))
             .count();
         assert_eq!(legal_targets, 0);
-        assert_eq!(
-            skipped
-                .iter()
-                .filter(|(_, r)| r.contains("blank or absent"))
-                .count(),
-            3
-        );
+        // The SKIP COUNT, by contrast, depends on the served root existing. On this host the three
+        // legal bodies are found and skipped; on a machine without the root (CI) there is nothing to
+        // skip, so the count is 0. Assert the host-specific number only where that layout is
+        // present, and keep the invariant above unconditional — the test must measure the same
+        // thing everywhere (CI was red on every push while this ran green locally).
+        if std::path::Path::new(SITE_ROOT).exists() {
+            assert_eq!(
+                skipped
+                    .iter()
+                    .filter(|(_, r)| r.contains("blank or absent"))
+                    .count(),
+                3
+            );
+        }
     }
 
     #[test]
