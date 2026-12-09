@@ -1510,6 +1510,7 @@ mod tests {
             host: String::new(),
             port: 0,
             database_url: String::new(),
+            migration_database_url: String::new(),
             jwt_secret: String::new(),
             jwt_access_expiry: 0,
             jwt_refresh_expiry: 0,
