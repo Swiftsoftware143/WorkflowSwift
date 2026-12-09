@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
@@ -63,11 +64,14 @@ pub async fn run_migrations(pool: &PgPool) {
 
     entries.sort_by_key(|e| e.file_name());
 
-    // Create migrations tracking table
+    // Create migrations tracking table. `checksum` is the sha256 of the file bytes at the moment
+    // it was applied; it lets the next boot prove an already-applied file was not edited after the
+    // fact (see the drift check in the loop below).
     if let Err(e) = sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS _migrations (
             id SERIAL PRIMARY KEY,
             filename VARCHAR(255) NOT NULL UNIQUE,
+            checksum VARCHAR(64) NOT NULL DEFAULT '',
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )"#,
     )
@@ -78,32 +82,93 @@ pub async fn run_migrations(pool: &PgPool) {
         return;
     }
 
+    // Bootstrap the checksum column for a ledger that predates it: `CREATE TABLE IF NOT EXISTS`
+    // above is a no-op on a live database, so the column must be added out-of-band BEFORE the loop
+    // reads it for already-applied files. Migration 150 records the same change as versioned history
+    // (for the from-zero install path and for the schema dump), but it sorts LAST, so it cannot have
+    // run before the first already-applied file is inspected here.
+    if let Err(e) = sqlx::query(
+        r#"ALTER TABLE _migrations ADD COLUMN IF NOT EXISTS checksum VARCHAR(64) NOT NULL DEFAULT ''"#,
+    )
+    .execute(pool)
+    .await
+    {
+        tracing::error!(error = %e, "Failed to add checksum column to migrations tracking table");
+        return;
+    }
+
     // (filename, reason) for every file this boot could not apply and record.
     let mut failures: Vec<(String, String)> = Vec::new();
+    // Full sentences for every already-applied file whose bytes changed since it was recorded.
+    // Drift is a hard refusal (see the check after the loop): an edited applied migration silently
+    // diverges the schema from what the ledger and this binary believe, so serving on top of it is
+    // exactly the bug this change closes.
+    let mut drift: Vec<String> = Vec::new();
 
     for entry in &entries {
         let filename = entry.file_name().to_string_lossy().to_string();
 
-        let already_applied =
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _migrations WHERE filename = $1")
-                .bind(&filename)
-                .fetch_one(pool)
-                .await
-                .unwrap_or(0);
-
-        if already_applied > 0 {
-            tracing::info!("Migration {} already applied, skipping", filename);
-            continue;
-        }
-
-        let sql = match std::fs::read_to_string(entry.path()) {
-            Ok(s) => s,
+        // Read the file bytes first — the checksum is computed for every file, applied or not,
+        // because an already-applied file is precisely the one that must be proven unchanged.
+        let bytes = match std::fs::read(entry.path()) {
+            Ok(b) => b,
             Err(e) => {
                 tracing::error!(filename = %filename, error = %e, "Failed to read migration file");
                 failures.push((filename.clone(), format!("read failed: {e}")));
                 continue;
             }
         };
+        let checksum = hex::encode(Sha256::digest(&bytes));
+
+        // Is this filename already in the ledger, and with what checksum? `None` = not applied yet.
+        let recorded = match sqlx::query_scalar::<_, String>(
+            "SELECT checksum FROM _migrations WHERE filename = $1",
+        )
+        .bind(&filename)
+        .fetch_optional(pool)
+        .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(filename = %filename, error = %e, "Failed to query migrations ledger");
+                failures.push((filename.clone(), format!("ledger query failed: {e}")));
+                continue;
+            }
+        };
+
+        if let Some(ledger_checksum) = recorded {
+            if ledger_checksum.is_empty() {
+                // Historical row recorded before checksums existed. Record its CURRENT bytes —
+                // never rewrite the row's other fields, never fabricate the original bytes, and
+                // never treat a missing checksum as drift. From this boot on, any edit is caught.
+                match sqlx::query("UPDATE _migrations SET checksum = $1 WHERE filename = $2")
+                    .bind(&checksum)
+                    .bind(&filename)
+                    .execute(pool)
+                    .await
+                {
+                    Ok(_) => tracing::info!(
+                        filename = %filename,
+                        checksum = %checksum,
+                        "Recorded checksum for already-applied migration"
+                    ),
+                    Err(e) => {
+                        tracing::error!(filename = %filename, error = %e, "Failed to record checksum for already-applied migration");
+                        failures.push((filename.clone(), format!("checksum backfill failed: {e}")));
+                    }
+                }
+            } else if ledger_checksum != checksum {
+                drift.push(format!(
+                    "migration file '{}' was edited after it was already applied (ledger sha256 {} != on-disk sha256 {}). An applied migration must never change — revert the edit or add a NEW migration file.",
+                    filename, ledger_checksum, checksum
+                ));
+            } else {
+                tracing::info!("Migration {} already applied, skipping", filename);
+            }
+            continue;
+        }
+
+        let sql = String::from_utf8_lossy(&bytes).to_string();
 
         tracing::info!("Applying migration: {}", filename);
 
@@ -113,10 +178,12 @@ pub async fn run_migrations(pool: &PgPool) {
         // single implicit transaction, so a failure leaves nothing half-applied.
         match sqlx::raw_sql(&sql).execute(pool).await {
             Ok(_) => {
-                if let Err(e) = sqlx::query("INSERT INTO _migrations (filename) VALUES ($1)")
-                    .bind(&filename)
-                    .execute(pool)
-                    .await
+                if let Err(e) =
+                    sqlx::query("INSERT INTO _migrations (filename, checksum) VALUES ($1, $2)")
+                        .bind(&filename)
+                        .bind(&checksum)
+                        .execute(pool)
+                        .await
                 {
                     // The DDL landed but we could not write the ledger row. Re-running the
                     // file is harmless (every migration in this directory is idempotent),
@@ -141,6 +208,22 @@ pub async fn run_migrations(pool: &PgPool) {
                 failures.push((filename.clone(), e.to_string()));
             }
         }
+    }
+
+    // Drift is checked BEFORE the apply-failure path and is ALWAYS fatal — there is deliberately no
+    // escape hatch for it. `MIGRATIONS_FATAL=0` exists for a migration that *could not be applied*
+    // (retry next boot); it must not paper over a file whose already-applied bytes were silently
+    // changed, because that is the exact state this code exists to refuse.
+    if !drift.is_empty() {
+        for sentence in &drift {
+            tracing::error!("{sentence}");
+        }
+        tracing::error!(
+            drifted = drift.len(),
+            "Refusing to serve: {} migration file(s) changed on disk after being applied. Revert the edit(s) or add a NEW migration file — never modify an applied migration.",
+            drift.len()
+        );
+        std::process::exit(1);
     }
 
     if failures.is_empty() {

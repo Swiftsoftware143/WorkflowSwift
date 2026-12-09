@@ -1,0 +1,14 @@
+-- 150_migrations_ledger_checksums.sql
+-- Migration-ledger checksums (kanban t_8efb1fb8, PART B step 2).
+--
+-- The ledger is keyed by filename, so before this change an edited applied migration was silently
+-- skipped on the next boot (the README said so explicitly). This migration records the schema
+-- change that lets the runner store a sha256 of each file's bytes at apply time, and `src/db.rs`
+-- now refuses to boot when an already-applied file's bytes changed on disk.
+--
+-- Idempotent on purpose: the runner also adds this column out-of-band in `src/db.rs` (CREATE TABLE
+-- IF NOT EXISTS is a no-op on a live database, and this file sorts LAST so it cannot run before the
+-- first already-applied file is inspected). Existing rows get checksum = '' and `src/db.rs`
+-- backfills each one with its CURRENT bytes on the next boot — historical rows are never rewritten
+-- beyond recording those bytes.
+ALTER TABLE _migrations ADD COLUMN IF NOT EXISTS checksum VARCHAR(64) NOT NULL DEFAULT '';

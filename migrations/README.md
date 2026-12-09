@@ -2,12 +2,15 @@
 
 Runner: `src/db.rs` reads `./migrations/*.sql`, **sorts by filename (byte order)** and applies every
 file whose FILENAME is not already in `_migrations`, one `sqlx::raw_sql` batch per file. An
-unrecorded failure is fatal (`Refusing to serve: N migration file(s)`).
+unrecorded failure is fatal (`Refusing to serve: N migration file(s)`). Every applied file's sha256
+is recorded in `_migrations.checksum`; an already-applied file whose bytes changed on disk is a hard
+boot refusal naming the file.
 
 Two consequences that decide every question below:
 
-* an **edited** file only reaches fresh installs — production already has the filename recorded and
-  the runner skips it (the ledger is filename-keyed, no checksum);
+* an **edited** applied file no longer reaches production silently: the ledger stores each file's
+  sha256, so editing an already-applied migration refuses the next boot (drift — revert the edit or
+  add a NEW file);
 * a **new** file reaches production at the next boot, so it must be idempotent and it must be
   intended for production. Migrations are baked into the image (`COPY migrations /app/migrations`),
   so a new file reaches live only through a rebuild + recreate — never a restart.
