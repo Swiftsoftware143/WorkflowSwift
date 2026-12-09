@@ -1,5 +1,6 @@
-//! The tools WorkflowSwift's door serves: ten reads (kanban t_6364d995) plus fifteen writes
-//! (kanban t_bb4d4d33).
+//! The tools WorkflowSwift's door serves: thirteen reads (ten from kanban t_6364d995 plus three
+//! later, incl. research items) plus eighteen writes (fifteen from kanban t_bb4d4d33 plus three
+//! later, incl. collect-now).
 //!
 //! Every tool is one FIXED statement. Two rules shape that choice:
 //!
@@ -145,7 +146,7 @@ pub(crate) fn opt_json(args: &Value, key: &str) -> Option<Value> {
     args.get(key).cloned()
 }
 
-/// Register the ten reads. The registry is validated by the crate at startup.
+/// Register the thirteen reads. The registry is validated by the crate at startup.
 pub fn registry(pool: PgPool) -> Registry {
     let mut reg = Registry::new();
 
@@ -1610,6 +1611,120 @@ pub fn registry(pool: PgPool) -> Registry {
         },
     );
 
+    // ── research items (extension-collected data) ────────────────────────────────────────────────
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_list_research_items",
+            "List this account's extension-collected research items, newest first. Returns { count, \
+             items: [{ id, source, url, captured_at, payload, dedupe_key, workflow_id, created_at }] }. \
+             Read-only; another account's items are never returned. These are the rows the Swift \
+             Market Intel extension pushed (or any key-bearing client posted to /bridge/research); a \
+             workflow bound to the research.item.collected event fires when each row lands.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(list_schema(json!({}))),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let limit = ctx.limit(args.get("limit"), 25, 100);
+                let row: Value = sqlx::query_scalar(
+                    "select json_build_object('count', json_array_length(a.items), 'items', a.items) \
+                     from ( \
+                       select coalesce(json_agg(json_build_object( \
+                           'id', r.id, \
+                           'source', r.source, \
+                           'url', r.url, \
+                           'captured_at', r.captured_at, \
+                           'payload', r.payload, \
+                           'dedupe_key', r.dedupe_key, \
+                           'workflow_id', r.workflow_id, \
+                           'created_at', r.created_at \
+                         ) order by r.captured_at desc, r.created_at desc), '[]'::json) as items \
+                       from ( \
+                         select * from research_items \
+                          where tenant_id::text = any($2::text[]) \
+                          order by captured_at desc, created_at desc \
+                          limit $1 \
+                       ) r \
+                     ) a",
+                )
+                .bind(limit)
+                .bind(scope_ids(&ctx))
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("list_research_items: {e}")))?;
+                Ok(row)
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::write(
+            "workflowswift_collect_now",
+            "Ask the connected Swift Market Intel extension to collect one page: enqueue a `collect` \
+             task for a URL the extension opens on its next poll. Returns { queued, command_id, \
+             extension_status }. If the extension is offline the task is still queued and runs when it \
+             reconnects — this affects only collection, never a workflow run. `url` must be http(s).",
+        )
+        .min_role(Role::Workspace)
+        .schema(write_schema(
+            json!({ "url": prop("string", "The http(s) URL to collect (required).") }),
+            &["url"],
+        )),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let url = req_str(&args, "url")?;
+                if !url.starts_with("http://") && !url.starts_with("https://") {
+                    return Err(ToolError::Invalid(
+                        "`url` must be an http:// or https:// address".into(),
+                    ));
+                }
+                let aid = scope_id(&ctx)?;
+                let queued: i64 = sqlx::query_scalar(
+                    "select count(*) from extension_commands \
+                     where tenant_id = $1 and command = 'collect' and status in ('pending', 'delivered')",
+                )
+                .bind(aid)
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("collect_now: {e}")))?;
+                if queued >= 100 {
+                    return Err(ToolError::Invalid(format!(
+                        "the collect queue is full ({queued} tasks) — wait for the extension to catch up"
+                    )));
+                }
+                let id = Uuid::new_v4();
+                sqlx::query(
+                    "insert into extension_commands (id, tenant_id, command, payload, status) \
+                     values ($1, $2, 'collect', $3::jsonb, 'pending')",
+                )
+                .bind(id)
+                .bind(aid)
+                .bind(json!({ "url": url }))
+                .execute(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("collect_now: {e}")))?;
+                let last_seen: Option<String> = sqlx::query_scalar(
+                    "select extension_last_seen_at::text from accounts where id = $1",
+                )
+                .bind(aid)
+                .fetch_optional(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("collect_now: {e}")))?
+                .flatten();
+                Ok(json!({
+                    "queued": true,
+                    "command_id": id.to_string(),
+                    "extension_status": if last_seen.is_some() { "connected" } else { "offline" },
+                    "last_seen_at": last_seen,
+                }))
+            })
+        },
+    );
+
     reg
 }
 
@@ -1694,6 +1809,7 @@ mod tests {
             "workflowswift_list_integrations",
             "workflowswift_list_invoices",
             "workflowswift_list_my_templates",
+            "workflowswift_list_research_items",
             "workflowswift_list_runs",
             "workflowswift_list_templates",
             "workflowswift_list_template_library",
@@ -1711,6 +1827,7 @@ mod tests {
             "workflowswift_create_tag",
             "workflowswift_create_template",
             "workflowswift_create_workflow",
+            "workflowswift_collect_now",
             "workflowswift_reset_my_template",
             "workflowswift_update_client",
             "workflowswift_update_dashboard",

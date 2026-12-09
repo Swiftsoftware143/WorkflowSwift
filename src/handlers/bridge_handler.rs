@@ -50,6 +50,14 @@ pub async fn get_commands(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
+    // The extension's poll IS the presence heartbeat (kanban t_1012c99a): stamp it so the
+    // workflow console can show "Extension: connected / offline" honestly. This affects only the
+    // "Collect now" button, never a workflow run.
+    sqlx::query("UPDATE accounts SET extension_last_seen_at = NOW() WHERE id = $1")
+        .bind(aid)
+        .execute(&state.db)
+        .await?;
+
     let commands = sqlx::query_as::<_, ExtensionCommand>(
         r#"SELECT id, tenant_id AS tenant_id, command, payload, status, delivered_at, created_at
            FROM extension_commands
@@ -198,6 +206,20 @@ pub async fn bridge_status(
             .await?
             .flatten();
 
+    // The "Test Connection" press is also a presence heartbeat. Stamp it, then report the
+    // extension's honest online/offline state (kanban t_1012c99a) — a state that affects only the
+    // "Collect now" button, never a workflow run.
+    sqlx::query("UPDATE accounts SET extension_last_seen_at = NOW() WHERE id = $1")
+        .bind(aid)
+        .execute(&state.db)
+        .await?;
+    let last_seen: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT extension_last_seen_at FROM accounts WHERE id = $1")
+            .bind(aid)
+            .fetch_optional(&state.db)
+            .await?
+            .flatten();
+
     Ok(Json(json!({
         "server": "WorkflowSwift",
         "status": "ok",
@@ -205,6 +227,10 @@ pub async fn bridge_status(
         "account_slug": account,
         "user_id": claims.sub,
         "auth": if claims.role == "api_key" { "api_key" } else { "jwt" },
+        "extension": {
+            "status": if last_seen.is_some() { "connected" } else { "offline" },
+            "last_seen_at": last_seen,
+        },
     })))
 }
 

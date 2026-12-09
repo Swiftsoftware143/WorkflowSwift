@@ -204,6 +204,13 @@ const API = (() => {
     // never rendered for ANY workspace. The route answers
     // {"dashboard":{active_count,total_automations,active_instances[]}}.
     getWorkspaceDashboard: () => send(base + '/dashboard/workspace', { headers: headers() }).then(handle),
+    // Extension-collected research (kanban t_1012c99a): the Swift Market Intel extension PUSHES
+    // rows to /bridge/research; the dashboard reads them back here, and /bridge/status reports the
+    // extension's honest connected/offline state (only "Collect now" is affected by offline — a
+    // workflow never waits on the browser).
+    getResearchItems: () => send(base + '/bridge/research', { headers: headers() }).then(handle),
+    getExtensionStatus: () => send(base + '/bridge/status', { headers: headers() }).then(handle),
+    collectNow: (url) => send(base + '/bridge/collect', { method:'POST', headers: headers(), body: JSON.stringify({ url }) }).then(handle),
     getPlanCapabilities: () => send(base + '/plans/capabilities', { headers: headers() }).then(handle),
     // GET /auth/me/usage -- this workspace's own counts (workflows, users, templates, instances,
     // automations, integrations, api keys, clients, tags, industries). The route has been served
@@ -299,7 +306,7 @@ const setView = (v, params) => { S.current = v; S.viewParams = params || {}; ren
 const closeModal = () => { S.modal = null; renderApp(); };
 // Team / plan / timeline state (kept out of the S literal above so the two lanes editing this
 // file do not collide on one very long line).
-Object.assign(S, { users:null, teamErr:null, invited:null, permsTarget:null, timeline:null, planCaps:null, rolloverMsg:null, timelineTried:false, planCapsTried:false, wsDash:null, wsDashTried:false, stats:null, statsTried:false, usage:null, usageTried:false, availableProviders:null, providersTried:false });
+Object.assign(S, { users:null, teamErr:null, invited:null, permsTarget:null, timeline:null, planCaps:null, rolloverMsg:null, timelineTried:false, planCapsTried:false, wsDash:null, wsDashTried:false, stats:null, statsTried:false, usage:null, usageTried:false, availableProviders:null, providersTried:false, research:null, researchTried:false, extStatus:null, extStatusTried:false, collectBusy:false });
 // The rows GET /auth/me/usage reports, in the order a tenant reads them. Declared here, with the
 // state, so the Plan & Billing pane can never render before they exist.
 

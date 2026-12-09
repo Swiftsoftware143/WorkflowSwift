@@ -42,6 +42,13 @@ const loadTimeline = async () => { try { const r = await API.getTimeline(); S.ti
 
 const loadWsDash = async () => { try { const r = await API.getWorkspaceDashboard(); S.wsDash = (r && r.dashboard) ? r.dashboard : null; } catch(e){ S.wsDash = null; } renderApp(); };
 
+// Extension-collected research (kanban t_1012c99a). The Swift Market Intel extension PUSHES rows to
+// /bridge/research; this reads them back for the dashboard and /bridge/status for the honest
+// connected/offline state. Offline affects only "Collect now" — a workflow never waits on a browser.
+const loadResearch = async () => { try { const r = await API.getResearchItems(); S.research = (Array.isArray(r.items) ? r.items : (Array.isArray(r) ? r : [])); } catch(e){ S.research = []; } renderApp(); };
+const loadExtStatus = async () => { try { const r = await API.getExtensionStatus(); S.extStatus = (r && r.extension) ? r.extension : null; } catch(e){ S.extStatus = null; } renderApp(); };
+const collectNow = async () => { const url = (S.collectUrl || '').trim(); if (!/^https?:\/\//.test(url)) { toast('Enter an http(s) page URL to collect.'); return; } S.collectBusy = true; renderApp(); try { await API.collectNow(url); S.collectUrl = ''; toast('Collect task queued — the extension opens it on its next poll.'); await Promise.all([loadExtStatus(), loadResearch()]); } catch(e){ toast(e.message || 'Collect failed'); } S.collectBusy = false; renderApp(); };
+
 // Sample-value generator so any account can populate its widgets without waiting on n8n.
 
 const sampleValueFor = (w, idx) => {
@@ -104,6 +111,8 @@ const DashboardView = () => {
   if (S.timeline === null && !S.timelineTried) { S.timelineTried = true; loadTimeline(); }
   if (S.wsDash === null && !S.wsDashTried) { S.wsDashTried = true; loadWsDash(); }
   if (S.stats === null && !S.statsTried) { S.statsTried = true; loadStats(); }
+  if (S.research === null && !S.researchTried) { S.researchTried = true; loadResearch(); }
+  if (S.extStatus === null && !S.extStatusTried) { S.extStatusTried = true; loadExtStatus(); }
   const widgets = S.widgets || [];
   const metas = { bg:'#fff', fg:'#0f172a' };
   // cron 2026-10-27 — a BRAND-NEW workspace landed on this dashboard as a wall of zeros: six KPI
@@ -171,6 +180,18 @@ const DashboardView = () => {
           <ul class="mfeed tfeed">${(S.wsDash.active_instances||[]).slice(0,5).map((i,ix)=>html`<li key=${i.id||ix}><span>${i.workflow_name || '-'} <span class="text-xs text-gray-400">${i.status || ''}</span></span><span class="text-xs text-gray-400">${fmtDate(i.started_at || i.updated_at)}</span></li>`)}</ul>
           ${(S.wsDash.active_instances||[]).length > 5 ? html`<p class="text-xs text-gray-400 mt-2">+${(S.wsDash.active_instances||[]).length - 5} more -- see Instances.</p>` : ''}`}
       </div>` : ''}
+      <div class="card" style="margin-bottom:16px" id="ext-panel">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-semibold text-gray-800" style="margin:0">Swift Market Intel extension</h3>
+          <span class="text-sm font-semibold" style=${(S.extStatus && S.extStatus.status === 'connected') ? 'color:#16a34a' : 'color:#64748b'}>${(S.extStatus && S.extStatus.status === 'connected') ? '● Connected' : '○ Offline'}</span>
+        </div>
+        <div class="flex items-center gap-2 mb-3">
+          <input class="input" aria-label="Page URL to collect" placeholder="https://example.com/page-to-collect" value=${S.collectUrl || ''} onInput=${(e) => { S.collectUrl = e.target.value; }} style="flex:1" />
+          <button class="btn text-sm" onClick=${collectNow} disabled=${S.collectBusy}>${S.collectBusy ? 'Queuing…' : 'Collect now'}</button>
+        </div>
+        ${(S.research || []).length ? html`<ul class="mfeed tfeed">${(S.research || []).slice(0, 5).map((it, i) => html`<li key=${it.id || i}><span>${it.url || it.source || '—'}</span><span class="text-xs text-gray-400">${fmtDate(it.captured_at || it.created_at)}</span></li>`)}</ul>` : html`<p class="text-sm text-gray-500" style="margin:0">No collected pages yet. The extension sends what it captures while you browse.</p>`}
+        <p class="text-xs text-gray-400" style="margin:8px 0 0">Install &amp; connect the extension in <a href="#api-keys" onClick=${() => setView('api-keys')}>API Keys</a>. Collection happens in your browser; a workflow bound to the <code>research.item.collected</code> event runs the moment each page lands — being offline never blocks a workflow.</p>
+      </div>
       ${widgets.length === 0 ? html`
         <div class="card"><div class="empty">
           <div class="text-4xl mb-3">📈</div>
