@@ -278,7 +278,7 @@ def seed(owner, aid_a, aid_b, user_a, user_b):
         INSERT INTO api_keys (tenant_id, user_id, key_hash, prefix, name)
             VALUES ('{aid_a}','{user_a}','h-a','ZZCTA','{A_MARK} key'), ('{aid_b}','{user_b}','h-b','ZZCTB','{B_MARK} key');
         INSERT INTO provider_keys (tenant_id, provider, api_key)
-            VALUES ('{aid_a}','{A_MARK} prov','enc:v1:k-a'), ('{aid_b}','{B_MARK} prov','enc:v1:k-b');
+            VALUES ('{aid_a}','{A_MARK} prov','enc:v2:1:k-a'), ('{aid_b}','{B_MARK} prov','enc:v2:1:k-b');
         INSERT INTO credit_transactions (tenant_id, amount, transaction_type, description)
             VALUES ('{aid_a}', 1, 'grant', '{A_MARK} txn'), ('{aid_b}', 1, 'grant', '{B_MARK} txn');
         INSERT INTO checkout_sessions (tenant_id, provider_type, purchasable_type, amount, provider_session_id)
