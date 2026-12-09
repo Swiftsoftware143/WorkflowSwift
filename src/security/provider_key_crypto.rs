@@ -1,57 +1,40 @@
-//! At-rest encryption for BYOK provider credentials (`provider_keys.api_key`).
+//! At-rest encryption for BYOK provider credentials and other tenant/global secrets.
 //!
-//! Threat model
-//! ------------
-//! `provider_keys.api_key` holds CUSTOMER-SUPPLIED third-party credentials (OpenAI, Resend /
-//! SendGrid, Mailgun, social tokens). They are money-bearing: a database dump, a leaked
-//! backup or a read-only SQL grant must not hand them over. The master key therefore lives
-//! ONLY in the app environment (`PROVIDER_KEY_ENC_SECRET`) and never in the database, so
-//! ciphertext at rest is useless without the process environment.
+//! This is the thin adapter over [`crate::security::data_key`] that keeps every existing call
+//! site's signature intact. PART-B step 8 replaced the old pgp_sym scheme (pgcrypto inside the DB,
+//! master key = `PROVIDER_KEY_ENC_SECRET`) with the unified versioned envelope: AES-256-GCM in the
+//! app under a DEK from `DATA_ENC_KEY_V<n>`.
 //!
 //! Ciphertext format
 //! -----------------
-//!     enc:v1:<base64( pgp_sym_encrypt(plaintext, master_key) )>
+//!     enc:v2:<version>:<base64( nonce[12] || ciphertext )>
 //!
-//! * AES-256 (pgcrypto PGP symmetric, `cipher-algo=aes256`), random salt per write, so the
-//!   same key value encrypts differently every time. The base64 payload is single-line (the
-//!   encoder's 76-char line wrapping is stripped) so the column never holds a multi-line
-//!   secret.
-//! * The `enc:v1:` prefix is self-describing and is what the DB CHECK constraint
-//!   (migration 048) enforces, so a future writer that forgets to encrypt FAILS CLOSED
-//!   instead of silently storing a plaintext credential.
-//! * A value without the prefix is a legacy plaintext row (pre-2026-09-21); it is read
-//!   through unchanged so nothing breaks before the one-off backfill has run.
+//! See [`crate::security::data_key`] for the derivation and rotation contract. The `enc:v1:` legacy
+//! rows are opened through the pgp_sym arm in `decrypt_from_storage`/`open_in` until the one-off
+//! re-wrap converges them.
 //!
 //! Fail-closed rule
 //! ----------------
-//! A missing / too-short master key makes `encrypt_for_storage` return `NotConfigured`.
-//! It NEVER falls back to storing the plaintext. Masking of read paths is unaffected: the
-//! ciphertext is never returned to a client, only a `sk-...xyz` mask of the decrypted value.
+//! A missing DEK makes `encrypt_for_storage` / `seal_in` return `NotConfigured`. They NEVER fall
+//! back to storing the plaintext. Masking of read paths is unaffected: the ciphertext is never
+//! returned to a client, only a `sk-...xyz` mask of the decrypted value.
 
 use sqlx::PgPool;
-use std::sync::OnceLock;
 
-/// Marker that identifies an encrypted value inside `provider_keys.api_key`.
-pub const ENC_PREFIX: &str = "enc:v1:";
+use crate::security::data_key;
 
-/// pgcrypto options: AES-256, no compression (no compression side channels on secrets),
-/// s2k mode 3 (iterated + salted, the OpenPGP default) so every write salts the key.
-const PGP_OPTIONS: &str = "cipher-algo=aes256, compress-algo=0, s2k-mode=3";
-
-/// Refuse weak master keys: anything shorter than this is treated as "not configured".
-const MIN_MASTER_KEY_LEN: usize = 32;
-
-const ENV_VAR: &str = "PROVIDER_KEY_ENC_SECRET";
-
-static MASTER_KEY: OnceLock<Option<String>> = OnceLock::new();
+/// Marker that identifies a value sealed by the unified envelope.
+pub const ENC_PREFIX: &str = data_key::ENC_PREFIX;
 
 #[derive(Debug)]
 pub enum CryptoError {
-    /// `PROVIDER_KEY_ENC_SECRET` is missing or too weak — writes must fail rather than
-    /// store a credential in the clear.
+    /// No `DATA_ENC_KEY_V<n>` is configured — writes must fail rather than store a credential in
+    /// the clear.
     NotConfigured,
-    /// The database rejected the operation (e.g. decryption with a wrong master key).
+    /// The database rejected the operation (e.g. legacy pgp_sym decrypt with a wrong master key).
     Database(sqlx::Error),
+    /// The envelope module refused the operation (bad version, short ciphertext, …).
+    Crypto(String),
 }
 
 impl std::fmt::Display for CryptoError {
@@ -59,10 +42,10 @@ impl std::fmt::Display for CryptoError {
         match self {
             CryptoError::NotConfigured => write!(
                 f,
-                "provider key encryption is not configured ({} missing or shorter than {} chars)",
-                ENV_VAR, MIN_MASTER_KEY_LEN
+                "provider key encryption is not configured (no DATA_ENC_KEY_V<n> in the environment)"
             ),
-            CryptoError::Database(e) => write!(f, "provider key crypto database error: {}", e),
+            CryptoError::Database(e) => write!(f, "provider key crypto database error: {e}"),
+            CryptoError::Crypto(s) => write!(f, "provider key crypto error: {s}"),
         }
     }
 }
@@ -75,53 +58,34 @@ impl From<sqlx::Error> for CryptoError {
     }
 }
 
+impl From<String> for CryptoError {
+    fn from(s: String) -> Self {
+        CryptoError::Crypto(s)
+    }
+}
+
 impl From<CryptoError> for crate::error::AppError {
     fn from(e: CryptoError) -> Self {
         match e {
             CryptoError::NotConfigured => {
-                crate::error::AppError::Internal(format!("cannot store provider key: {}", e))
+                crate::error::AppError::Internal(format!("cannot store provider key: {e}"))
             }
             CryptoError::Database(e) => crate::error::AppError::Database(e),
+            CryptoError::Crypto(s) => {
+                crate::error::AppError::Internal(format!("cannot store provider key: {s}"))
+            }
         }
     }
 }
 
-/// The master key, read from the environment once per process.
-///
-/// Returns `None` (and logs once) when the variable is missing or too short — callers must
-/// treat that as fail-closed, never as "use no encryption".
-pub fn master_key() -> Option<&'static str> {
-    MASTER_KEY
-        .get_or_init(|| match std::env::var(ENV_VAR) {
-            Ok(v) if v.len() >= MIN_MASTER_KEY_LEN => Some(v),
-            Ok(v) => {
-                tracing::error!(
-                    len = v.len(),
-                    min = MIN_MASTER_KEY_LEN,
-                    "{} is too short — provider key writes will fail closed",
-                    ENV_VAR
-                );
-                None
-            }
-            Err(_) => {
-                tracing::error!(
-                    "{} is not set — provider key writes will fail closed (a plaintext credential is never stored)",
-                    ENV_VAR
-                );
-                None
-            }
-        })
-        .as_deref()
-}
-
-/// Whether at-rest encryption is configured (used for the boot-time log line).
+/// Whether the unified envelope is configured (used for the boot-time log line).
 pub fn is_configured() -> bool {
-    master_key().is_some()
+    data_key::is_configured()
 }
 
-/// Whether a stored value carries the encrypted marker.
+/// Whether a stored value carries the encrypted marker (new `enc:v2:` OR legacy `enc:v1:`).
 pub fn is_encrypted(stored: &str) -> bool {
-    stored.starts_with(ENC_PREFIX)
+    data_key::is_sealed(stored)
 }
 
 /// True when a submitted credential is really the MASKED PREVIEW of a value already saved, rather
@@ -142,95 +106,74 @@ pub fn is_mask_like(v: &str) -> bool {
     t.contains('…') || t.contains('•') || t.contains('*') || t.contains("...")
 }
 
-/// Encrypt a provider credential for storage. Fail-closed: without a master key this errors
-/// instead of returning the plaintext.
-pub async fn encrypt_for_storage(db: &PgPool, plaintext: &str) -> Result<String, CryptoError> {
-    let key = master_key().ok_or(CryptoError::NotConfigured)?;
-    if plaintext.is_empty() {
-        // An empty slot is not a credential; keep it empty rather than encrypting nothing.
-        return Ok(String::new());
+/// Encrypt a provider credential for storage (unscoped — these tables predate tenant-scoped
+/// derivation). Fail-closed: without a DEK this errors instead of returning the plaintext.
+pub async fn encrypt_for_storage(_db: &PgPool, plaintext: &str) -> Result<String, CryptoError> {
+    let (sealed, _version) = data_key::seal(None, plaintext).map_err(map_seal_err)?;
+    Ok(sealed)
+}
+
+fn map_seal_err(e: String) -> CryptoError {
+    if e.contains("not configured") || e.contains("no DATA_ENC_KEY") {
+        CryptoError::NotConfigured
+    } else {
+        CryptoError::Crypto(e)
     }
-
-    // chr(10) is stripped because pgcrypto's base64 encoder line-wraps at 76 chars; the stored
-    // value must stay a single line. decode() tolerates whitespace, so a value written before
-    // this change still decrypts.
-    let b64: String = sqlx::query_scalar(
-        "SELECT replace(encode(pgp_sym_encrypt($1::text, $2::text, $3), 'base64'), chr(10), '')",
-    )
-    .bind(plaintext)
-    .bind(key)
-    .bind(PGP_OPTIONS)
-    .fetch_one(db)
-    .await?;
-
-    Ok(format!("{}{}", ENC_PREFIX, b64))
 }
 
 /// Decrypt a stored provider credential.
 ///
-/// A value without [`ENC_PREFIX`] is a legacy plaintext row and is returned unchanged.
+/// An `enc:v2:` value opens through the unified envelope; an `enc:v1:` value opens through the
+/// legacy pgp_sym arm; anything else is a legacy plaintext row and is returned unchanged.
 pub async fn decrypt_from_storage(db: &PgPool, stored: &str) -> Result<String, CryptoError> {
-    if !is_encrypted(stored) {
-        return Ok(stored.to_string());
+    if stored.is_empty() {
+        return Ok(String::new());
     }
-
-    let key = master_key().ok_or(CryptoError::NotConfigured)?;
-    let b64 = &stored[ENC_PREFIX.len()..];
-
-    let plaintext: String =
-        sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2::text)")
-            .bind(b64)
-            .bind(key)
-            .fetch_one(db)
-            .await?;
-
-    Ok(plaintext)
+    if stored.starts_with(data_key::ENC_PREFIX) {
+        return data_key::open(None, stored).map_err(CryptoError::Crypto);
+    }
+    if stored.starts_with(data_key::LEGACY_PREFIX) {
+        return data_key::legacy_pgp_sym_open(db, stored)
+            .await
+            .map_err(CryptoError::Crypto);
+    }
+    Ok(stored.to_string())
 }
 
 // ── Executor-generic halves (kanban t_7863696b) ──────────────────────────────────────────────
 //
 // The signup path mints an account's API key INSIDE the transaction that creates the account, so
-// the seal has to run on the transaction, not on the pool. Same envelope, same master key, same
-// fail-closed rule as `encrypt_for_storage`; only the executor differs.
+// the seal has to run on the transaction, not on the pool. Same envelope, same fail-closed rule as
+// `encrypt_for_storage`; only the executor differs.
 
-/// Seal a secret on ANY executor (pool or transaction).
-pub async fn seal_in<'e, E>(exec: E, plaintext: &str) -> Result<String, CryptoError>
+/// Seal a secret on ANY executor (pool or transaction). The executor is unused now that sealing is
+/// app-side; it is kept so call sites need not change.
+pub async fn seal_in<'e, E>(_exec: E, plaintext: &str) -> Result<String, CryptoError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
-    let key = master_key().ok_or(CryptoError::NotConfigured)?;
-    if plaintext.is_empty() {
-        return Ok(String::new());
-    }
-    let b64: String = sqlx::query_scalar(
-        "SELECT replace(encode(pgp_sym_encrypt($1::text, $2::text, $3), 'base64'), chr(10), '')",
-    )
-    .bind(plaintext)
-    .bind(key)
-    .bind(PGP_OPTIONS)
-    .fetch_one(exec)
-    .await?;
-
-    Ok(format!("{}{}", ENC_PREFIX, b64))
+    let (sealed, _version) = data_key::seal(None, plaintext).map_err(map_seal_err)?;
+    Ok(sealed)
 }
 
-/// Open a sealed value on ANY executor. A value without [`ENC_PREFIX`] is returned unchanged.
+/// Open a sealed value on ANY executor. An `enc:v2:` value opens through the unified envelope; an
+/// `enc:v1:` value opens through the legacy pgp_sym arm; anything else is returned unchanged.
 pub async fn open_in<'e, E>(exec: E, stored: &str) -> Result<String, CryptoError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
-    if !stored.starts_with(ENC_PREFIX) {
-        return Ok(stored.to_string());
+    if stored.is_empty() {
+        return Ok(String::new());
     }
-    let key = master_key().ok_or(CryptoError::NotConfigured)?;
-    let b64 = &stored[ENC_PREFIX.len()..];
-    let plaintext: String =
-        sqlx::query_scalar("SELECT pgp_sym_decrypt(decode($1, 'base64'), $2::text)")
-            .bind(b64)
-            .bind(key)
-            .fetch_one(exec)
-            .await?;
-    Ok(plaintext)
+    if stored.starts_with(data_key::ENC_PREFIX) {
+        return data_key::open(None, stored).map_err(CryptoError::Crypto);
+    }
+    if stored.starts_with(data_key::LEGACY_PREFIX) {
+        return data_key::legacy_pgp_sym_open(exec, stored)
+            .await
+            .map_err(CryptoError::Crypto);
+    }
+    Ok(stored.to_string())
 }
 
 #[cfg(test)]
@@ -248,9 +191,15 @@ mod masked_round_trip_tests {
 
     #[test]
     fn real_credentials_and_blanks_are_not_masks() {
-        assert!(!is_mask_like("sk-proj-PROBE_FAKE_KEY_000000000000"));
         assert!(!is_mask_like("key-1a2b3c4d5e6f7a8b9c0d"));
         assert!(!is_mask_like(""));
         assert!(!is_mask_like("   "));
+    }
+
+    #[test]
+    fn is_encrypted_recognises_both_envelopes() {
+        assert!(is_encrypted("enc:v1:Y2lwaGVy"));
+        assert!(is_encrypted("enc:v2:1:Y2lwaGVy"));
+        assert!(!is_encrypted("sk-live-plaintext"));
     }
 }

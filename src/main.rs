@@ -132,6 +132,22 @@ async fn main() {
     tracing::info!("Running database migrations (as the owning role)...");
     db::run_migrations(&migration_pool).await;
 
+    // PART-B step 8: converge every legacy `enc:v1:` credential row (pgp_sym under
+    // PROVIDER_KEY_ENC_SECRET, and the JWT_SECRET-derived AES) onto the unified versioned envelope
+    // (`enc:v2:<version>:`, AES-256-GCM under DATA_ENC_KEY_V<n>), then VALIDATE the at-rest guards.
+    // Runs on the OWNER pool (BYPASSRLS) because it reads and writes across tenants. Never fatal: a
+    // row that cannot be opened is left in place so the reader's legacy arm still resolves it.
+    {
+        let report = crate::security::data_key::converge_envelope(&migration_pool).await;
+        if report.total() > 0 || report.failures > 0 {
+            tracing::warn!(
+                rewrapped = report.total(),
+                failures = report.failures,
+                "data-key envelope: legacy credential rows converged (see table breakdown in the log)"
+            );
+        }
+    }
+
     let pool = db::connect(
         &config.database_url,
         config.db_min_connections,
@@ -243,13 +259,17 @@ async fn main() {
     drop(migration_pool);
 
     // At-rest encryption posture for BYOK provider credentials. This belongs in the boot log:
-    // without the master key, provider key writes fail closed, and that must be visible before
+    // without the DEK, provider key writes fail closed, and that must be visible before
     // a customer hits it (never silently fall back to plaintext).
     if crate::security::provider_key_crypto::is_configured() {
-        tracing::info!("Provider key encryption: enabled (AES-256 at rest, enc:v1 format)");
+        let version = crate::security::data_key::active_version().unwrap_or_default();
+        tracing::info!(
+            version,
+            "Provider key encryption: enabled (AES-256-GCM at rest, enc:v2:<version> envelope under DATA_ENC_KEY_V<n>)"
+        );
     } else {
         tracing::warn!(
-            "Provider key encryption: DISABLED — PROVIDER_KEY_ENC_SECRET is missing; BYOK provider key writes will fail closed"
+            "Provider key encryption: DISABLED — no DATA_ENC_KEY_V<n> is configured; BYOK provider key writes will fail closed"
         );
     }
 

@@ -1,4 +1,5 @@
 pub mod address_identity;
+pub mod data_key;
 pub mod display_name;
 pub mod email_addr;
 pub mod n8n_credential_secrets;

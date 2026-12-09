@@ -51,10 +51,10 @@ pub const WEBHOOK_SECRET_CONSTRAINT: &str = "payment_providers_webhook_secret_en
 // at run time, so each one is a compile-time literal and nothing but the CHOICE of literal is
 // decided at run time (`the_ddl_literals_name_their_own_constraint_and_column` pins every one of
 // them to its constraint and column).
-const DDL_ADD_API_KEY: &str = "ALTER TABLE payment_providers ADD CONSTRAINT payment_providers_api_key_encrypted CHECK (api_key_encrypted = '' OR api_key_encrypted LIKE 'enc:v1:%') NOT VALID";
+const DDL_ADD_API_KEY: &str = "ALTER TABLE payment_providers ADD CONSTRAINT payment_providers_api_key_encrypted CHECK (api_key_encrypted = '' OR api_key_encrypted LIKE 'enc:v2:%') NOT VALID";
 const DDL_VALIDATE_API_KEY: &str =
     "ALTER TABLE payment_providers VALIDATE CONSTRAINT payment_providers_api_key_encrypted";
-const DDL_ADD_WEBHOOK_SECRET: &str = "ALTER TABLE payment_providers ADD CONSTRAINT payment_providers_webhook_secret_encrypted CHECK (webhook_secret_encrypted = '' OR webhook_secret_encrypted LIKE 'enc:v1:%') NOT VALID";
+const DDL_ADD_WEBHOOK_SECRET: &str = "ALTER TABLE payment_providers ADD CONSTRAINT payment_providers_webhook_secret_encrypted CHECK (webhook_secret_encrypted = '' OR webhook_secret_encrypted LIKE 'enc:v2:%') NOT VALID";
 const DDL_VALIDATE_WEBHOOK_SECRET: &str =
     "ALTER TABLE payment_providers VALIDATE CONSTRAINT payment_providers_webhook_secret_encrypted";
 
@@ -204,9 +204,9 @@ async fn seal_optional(pool: &PgPool, value: Option<&str>) -> Result<Option<Stri
 async fn count_unsealed_rows(pool: &PgPool) -> Result<i64, CryptoError> {
     const COUNT_UNSEALED: &str = "SELECT count(*) FROM payment_providers \
          WHERE (api_key_encrypted IS NOT NULL AND api_key_encrypted <> '' \
-                AND api_key_encrypted NOT LIKE 'enc:v1:%') \
+                AND api_key_encrypted NOT LIKE 'enc:v1:%' AND api_key_encrypted NOT LIKE 'enc:v2:%') \
             OR (webhook_secret_encrypted IS NOT NULL AND webhook_secret_encrypted <> '' \
-                AND webhook_secret_encrypted NOT LIKE 'enc:v1:%')";
+                AND webhook_secret_encrypted NOT LIKE 'enc:v1:%' AND webhook_secret_encrypted NOT LIKE 'enc:v2:%')";
     Ok(sqlx::query_scalar(COUNT_UNSEALED).fetch_one(pool).await?)
 }
 

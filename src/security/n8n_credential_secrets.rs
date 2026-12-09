@@ -41,7 +41,7 @@ pub const N8N_API_KEY_CONSTRAINT: &str = "n8n_account_config_n8n_api_key_sealed"
 // The DDL the boot half applies when the guard is missing. Gate rule 5d forbids BUILDING a statement
 // at run time, so each one is a compile-time literal and nothing but the CHOICE of literal is
 // decided at run time.
-const DDL_ADD: &str = "ALTER TABLE n8n_account_config ADD CONSTRAINT n8n_account_config_n8n_api_key_sealed CHECK (n8n_api_key = '' OR n8n_api_key LIKE 'enc:v1:%') NOT VALID";
+const DDL_ADD: &str = "ALTER TABLE n8n_account_config ADD CONSTRAINT n8n_account_config_n8n_api_key_sealed CHECK (n8n_api_key = '' OR n8n_api_key LIKE 'enc:v2:%') NOT VALID";
 const DDL_VALIDATE: &str =
     "ALTER TABLE n8n_account_config VALIDATE CONSTRAINT n8n_account_config_n8n_api_key_sealed";
 
@@ -162,7 +162,7 @@ async fn seal_plaintext_rows(pool: &PgPool) -> Result<u64, CryptoError> {
 /// [`validate_constraint`].
 async fn count_unsealed_rows(pool: &PgPool) -> Result<i64, CryptoError> {
     const COUNT_UNSEALED: &str = "SELECT count(*) FROM n8n_account_config \
-         WHERE n8n_api_key IS NOT NULL AND n8n_api_key <> '' AND n8n_api_key NOT LIKE 'enc:v1:%'";
+         WHERE n8n_api_key IS NOT NULL AND n8n_api_key <> '' AND n8n_api_key NOT LIKE 'enc:v1:%' AND n8n_api_key NOT LIKE 'enc:v2:%'";
     Ok(sqlx::query_scalar(COUNT_UNSEALED).fetch_one(pool).await?)
 }
 
