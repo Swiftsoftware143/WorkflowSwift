@@ -1266,7 +1266,7 @@ pub async fn create_checkout_session(
     let session_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, provider_session_id,
+           (id, tenant_id, user_id, provider_type, provider_session_id,
             purchasable_type, purchasable_id, amount, currency, status, metadata)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)"#,
     )
@@ -1477,11 +1477,11 @@ async fn record_refused_upgrade(
     // EXISTS dedupe means a repeat press returns no row, and the receipt must go out once per fresh
     // request, not once per press. Same shape as ADASwift's arm (commit 6539342).
     let inserted: Result<Option<(Uuid,)>, sqlx::Error> = sqlx::query_as(
-        r#"INSERT INTO tickets (id, aid, subject, description, status, priority, source, plan_slug)
+        r#"INSERT INTO tickets (id, tenant_id, subject, description, status, priority, source, plan_slug)
            SELECT $1, $2, $3, $4, 'open', 'medium', 'plan_request', $5
             WHERE NOT EXISTS (
                 SELECT 1 FROM tickets
-                 WHERE aid = $2 AND source = 'plan_request' AND plan_slug = $5
+                 WHERE tenant_id = $2 AND source = 'plan_request' AND plan_slug = $5
                    AND lower(status) NOT IN ('closed', 'resolved', 'done'))
            RETURNING id"#,
     )
@@ -1507,7 +1507,7 @@ async fn record_refused_upgrade(
     // ADASwift's `record_refused_upgrade`; the hand-off arm reads the same truth.
     let recorded = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM tickets \
-         WHERE aid = $1 AND source = 'plan_request' AND plan_slug = $2 \
+         WHERE tenant_id = $1 AND source = 'plan_request' AND plan_slug = $2 \
            AND lower(status) NOT IN ('closed', 'resolved', 'done')",
     )
     .bind(account_id)
@@ -1618,7 +1618,7 @@ async fn hand_off_to_payment_link(
 
     let recorded = sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, provider_session_id,
+           (id, tenant_id, user_id, provider_type, provider_session_id,
             purchasable_type, purchasable_id, amount, currency, status, metadata)
            VALUES ($1, $2, $3, 'payment_link', NULL, 'plan', $4, $5, $6, 'payment_link', $7)"#,
     )
@@ -1727,7 +1727,7 @@ async fn refuse_provider_session(
     // status CHECK). Best effort: a bookkeeping failure must not turn a refused sale into a 500.
     let recorded = sqlx::query(
         r#"INSERT INTO checkout_sessions
-           (id, account_id, user_id, provider_type, provider_session_id,
+           (id, tenant_id, user_id, provider_type, provider_session_id,
             purchasable_type, purchasable_id, amount, currency, status, metadata)
            VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, 'provider_error', $9)"#,
     )
@@ -2579,7 +2579,7 @@ async fn handle_checkout_completed(
 
     // Look up the checkout session before updating — grab customer_email from metadata
     let session_row = sqlx::query(
-        r#"SELECT id, status, account_id, user_id, metadata, purchasable_type, purchasable_id
+        r#"SELECT id, status, tenant_id, user_id, metadata, purchasable_type, purchasable_id
            FROM checkout_sessions
            WHERE provider_session_id = $1
              AND provider_type = $2"#,
@@ -2615,7 +2615,7 @@ async fn handle_checkout_completed(
             .and_then(|d| d.get("status"))
             .and_then(|s| s.as_str())
             .unwrap_or("");
-        let session_account_id: Uuid = row.get("account_id");
+        let session_account_id: Uuid = row.get("tenant_id");
         let session_ptype: String = row.get("purchasable_type");
         // The thing the buyer actually checked out, carried into the delivery so a NEW account this
         // session mints can be SEATED ON the plan it paid for (kanban t_9563b405) instead of
@@ -2697,7 +2697,7 @@ async fn handle_checkout_completed(
     // is only the purchase bookkeeping, and it must happen whether or not the mail went out: the
     // customer paid either way, so a mail outage must not also cost them the plan they bought.
     if let Some(row) = session_row {
-        let _session_account_id: Uuid = row.get("account_id");
+        let _session_account_id: Uuid = row.get("tenant_id");
         let _ptype: String = row.get("purchasable_type");
         let purchasable_id: Option<Uuid> = row.try_get("purchasable_id").ok().flatten();
 
@@ -3093,6 +3093,7 @@ async fn hash_password(password: &str) -> Result<String, String> {
 #[derive(Debug, sqlx::FromRow)]
 struct UserRow {
     id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     aid: Uuid,
     password_hash: String,
     email: String,
@@ -3212,7 +3213,7 @@ pub async fn list_checkout_sessions(
                   metadata -> 'credential_delivery' AS credential_delivery,
                   created_at, updated_at
            FROM checkout_sessions
-           WHERE account_id = $1
+           WHERE tenant_id = $1
            ORDER BY created_at DESC
            LIMIT 50"#,
     )

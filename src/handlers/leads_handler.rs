@@ -17,6 +17,7 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, FromRow)]
 pub struct Lead {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub name: String,
     pub email: Option<String>,
@@ -80,13 +81,13 @@ pub struct UpdateInput {
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields, coreswift_sync_status, coreswift_sync_detail, coreswift_synced_at, created_at, updated_at FROM leads"
+        "SELECT id, tenant_id, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields, coreswift_sync_status, coreswift_sync_detail, coreswift_synced_at, created_at, updated_at FROM leads"
     };
 }
 
 const BY_ID: &str = concat!(cols!(), " WHERE id = $1");
-const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND aid = $2");
-const UPD: &str = "UPDATE leads SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), company=COALESCE($5,company), status=COALESCE($6,status), source=COALESCE($7,source), surface_id=COALESCE($8,surface_id), workflow_id=COALESCE($9,workflow_id), notes=COALESCE($10,notes), custom_fields=COALESCE($11,custom_fields), updated_at=NOW() WHERE id=$1 AND aid=$12";
+const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND tenant_id = $2");
+const UPD: &str = "UPDATE leads SET name=COALESCE($2,name), email=COALESCE($3,email), phone=COALESCE($4,phone), company=COALESCE($5,company), status=COALESCE($6,status), source=COALESCE($7,source), surface_id=COALESCE($8,surface_id), workflow_id=COALESCE($9,workflow_id), notes=COALESCE($10,notes), custom_fields=COALESCE($11,custom_fields), updated_at=NOW() WHERE id=$1 AND tenant_id=$12";
 
 /// `custom_fields` must be a JSON object of answers (or absent/null). An array, string or number is
 /// refused at the door: silently storing one would break the `field:<key>` mapping that reads object
@@ -117,14 +118,14 @@ pub async fn list(
         0
     };
     let rows = if query.status.is_some() && query.surface_id.is_some() {
-        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE aid=$1 AND status=$2 AND surface_id=$3 ORDER BY created_at DESC LIMIT $4 OFFSET $5").bind(aid).bind(&query.status).bind(query.surface_id).bind(limit).bind(offset).fetch_all(&state.db).await?
+        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE tenant_id=$1 AND status=$2 AND surface_id=$3 ORDER BY created_at DESC LIMIT $4 OFFSET $5").bind(aid).bind(&query.status).bind(query.surface_id).bind(limit).bind(offset).fetch_all(&state.db).await?
     } else if query.status.is_some() {
-        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE aid=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4").bind(aid).bind(&query.status).bind(limit).bind(offset).fetch_all(&state.db).await?
+        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE tenant_id=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4").bind(aid).bind(&query.status).bind(limit).bind(offset).fetch_all(&state.db).await?
     } else if query.surface_id.is_some() {
-        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE aid=$1 AND surface_id=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4").bind(aid).bind(query.surface_id).bind(limit).bind(offset).fetch_all(&state.db).await?
+        sqlx::query_as::<_, Lead>("SELECT * FROM leads WHERE tenant_id=$1 AND surface_id=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4").bind(aid).bind(query.surface_id).bind(limit).bind(offset).fetch_all(&state.db).await?
     } else {
         sqlx::query_as::<_, Lead>(
-            "SELECT * FROM leads WHERE aid=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+            "SELECT * FROM leads WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
         )
         .bind(aid)
         .bind(limit)
@@ -169,7 +170,7 @@ pub async fn create(
         .custom_fields
         .clone()
         .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
-    sqlx::query("INSERT INTO leads (id, aid, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
+    sqlx::query("INSERT INTO leads (id, tenant_id, name, email, phone, company, status, source, surface_id, workflow_id, notes, custom_fields) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)")
         .bind(id).bind(aid).bind(&name).bind(&email).bind(&phone).bind(&company)
         .bind(&b.status).bind(&b.source).bind(b.surface_id).bind(b.workflow_id).bind(&b.notes)
         .bind(&custom_fields)
@@ -281,7 +282,7 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    let r = sqlx::query("DELETE FROM leads WHERE id=$1 AND aid=$2")
+    let r = sqlx::query("DELETE FROM leads WHERE id=$1 AND tenant_id=$2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)

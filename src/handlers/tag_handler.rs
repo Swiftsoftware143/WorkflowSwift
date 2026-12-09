@@ -25,10 +25,11 @@ pub async fn list_tags(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let tags = sqlx::query_as::<_, Tag>("SELECT * FROM tags WHERE aid = $1 ORDER BY name ASC")
-        .bind(aid)
-        .fetch_all(&state.db)
-        .await?;
+    let tags =
+        sqlx::query_as::<_, Tag>("SELECT * FROM tags WHERE tenant_id = $1 ORDER BY name ASC")
+            .bind(aid)
+            .fetch_all(&state.db)
+            .await?;
 
     Ok(Json(json!({"tags": tags})))
 }
@@ -70,20 +71,21 @@ pub async fn create_tag(
     }
 
     // Check duplicate
-    let existing =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tags WHERE aid = $1 AND name = $2")
-            .bind(aid)
-            .bind(&name)
-            .fetch_one(&state.db)
-            .await
-            .unwrap_or(0);
+    let existing = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM tags WHERE tenant_id = $1 AND name = $2",
+    )
+    .bind(aid)
+    .bind(&name)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(0);
 
     if existing > 0 {
         return Err(AppError::Duplicate("Tag already exists".to_string()));
     }
 
     let tag = sqlx::query_as::<_, Tag>(
-        r#"INSERT INTO tags (id, aid, name, color) VALUES ($1, $2, $3, $4) RETURNING *"#,
+        r#"INSERT INTO tags (id, tenant_id, name, color) VALUES ($1, $2, $3, $4) RETURNING *"#,
     )
     .bind(Uuid::new_v4())
     .bind(aid)
@@ -106,7 +108,7 @@ pub async fn update_tag(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let current: Option<(String, Option<String>, Option<i32>)> =
-        sqlx::query_as("SELECT name, color, sort_order FROM tags WHERE id = $1 AND aid = $2")
+        sqlx::query_as("SELECT name, color, sort_order FROM tags WHERE id = $1 AND tenant_id = $2")
             .bind(id)
             .bind(aid)
             .fetch_optional(&state.db)
@@ -140,7 +142,7 @@ pub async fn update_tag(
         .or(cur_sort);
 
     let duplicate = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM tags WHERE aid = $1 AND name = $2 AND id <> $3",
+        "SELECT COUNT(*) FROM tags WHERE tenant_id = $1 AND name = $2 AND id <> $3",
     )
     .bind(aid)
     .bind(&name)
@@ -153,7 +155,7 @@ pub async fn update_tag(
 
     let tag = sqlx::query_as::<_, Tag>(
         "UPDATE tags SET name = $3, color = $4, sort_order = $5 \
-          WHERE id = $1 AND aid = $2 RETURNING *",
+          WHERE id = $1 AND tenant_id = $2 RETURNING *",
     )
     .bind(id)
     .bind(aid)
@@ -174,12 +176,13 @@ pub async fn delete_tag(
     axum::extract::Path(id): axum::extract::Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    let affected = sqlx::query("UPDATE tags SET is_active = false WHERE id = $1 AND aid = $2")
-        .bind(id)
-        .bind(aid)
-        .execute(&state.db)
-        .await?
-        .rows_affected();
+    let affected =
+        sqlx::query("UPDATE tags SET is_active = false WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(aid)
+            .execute(&state.db)
+            .await?
+            .rows_affected();
     if affected == 0 {
         return Err(AppError::NotFound("Tag not found".to_string()));
     }
@@ -195,7 +198,7 @@ pub async fn assign_tag(
 
     // Check tag exists and belongs to account (kanban t_bb4d4d33: the tenant filter was missing
     // here, so any account could attach ITS entity to another account's tag id).
-    let _tag = sqlx::query_as::<_, Tag>("SELECT * FROM tags WHERE id = $1 AND aid = $2")
+    let _tag = sqlx::query_as::<_, Tag>("SELECT * FROM tags WHERE id = $1 AND tenant_id = $2")
         .bind(req.tag_id)
         .bind(aid)
         .fetch_optional(&state.db)
@@ -243,7 +246,7 @@ pub async fn unassign_tag(
     // Same tenant guard as assign_tag (kanban t_bb4d4d33): a foreign tag id answers 404 and is
     // never unassigned.
     let owned =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tags WHERE id = $1 AND aid = $2")
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM tags WHERE id = $1 AND tenant_id = $2")
             .bind(req.tag_id)
             .bind(aid)
             .fetch_one(&state.db)

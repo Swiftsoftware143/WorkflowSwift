@@ -67,7 +67,7 @@ pub async fn seed_dashboard_data(
                FROM dashboard_widgets dw
                JOIN dashboards d ON d.id = dw.dashboard_id
                JOIN account_industries ti ON ti.dashboard_id = d.id
-               WHERE ti.aid = $1 AND ti.industry_slug = $2
+               WHERE ti.tenant_id = $1 AND ti.industry_slug = $2
                AND config->>'metric_key' IS NOT NULL"#,
         )
         .bind(aid)
@@ -81,11 +81,11 @@ pub async fn seed_dashboard_data(
             let value = generate_sample_data(metric_key);
 
             sqlx::query(
-                r#"INSERT INTO dashboard_data (id, dashboard_id, aid, metric_key, metric_value)
+                r#"INSERT INTO dashboard_data (id, dashboard_id, tenant_id, metric_key, metric_value)
                    SELECT $1, d.id, $2, $3, $4::jsonb
                    FROM dashboards d
                    JOIN account_industries ti ON ti.dashboard_id = d.id
-                   WHERE ti.aid = $2 AND ti.industry_slug = $5
+                   WHERE ti.tenant_id = $2 AND ti.industry_slug = $5
                    ORDER BY d.created_at DESC
                    LIMIT 1"#,
             )
@@ -190,7 +190,7 @@ pub async fn internal_assign_tag(
     let assigned = sqlx::query(
         r#"INSERT INTO tag_assignments (id, tag_id, entity_type, entity_id)
            SELECT gen_random_uuid(), $4, $3, $2
-           WHERE EXISTS (SELECT 1 FROM tags t WHERE t.id = $4 AND t.aid = $1)
+           WHERE EXISTS (SELECT 1 FROM tags t WHERE t.id = $4 AND t.tenant_id = $1)
            ON CONFLICT (tag_id, entity_type, entity_id) DO NOTHING"#,
     )
     .bind(req.tenant_id)
@@ -227,7 +227,7 @@ pub async fn internal_remove_tag(
     let deleted = sqlx::query(
         r#"DELETE FROM tag_assignments ta
            USING tags t
-           WHERE ta.tag_id = $4 AND t.id = ta.tag_id AND t.aid = $1
+           WHERE ta.tag_id = $4 AND t.id = ta.tag_id AND t.tenant_id = $1
              AND ta.entity_id = $2 AND ta.entity_type = $3"#,
     )
     .bind(req.tenant_id)

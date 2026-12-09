@@ -30,7 +30,7 @@ pub async fn ingest_data(
         .unwrap_or(serde_json::Value::Object(serde_json::Map::new()));
 
     let log_entry = sqlx::query_as::<_, IngestLogEntry>(
-        r#"INSERT INTO extension_ingest_log (id, aid, source, payload, status)
+        r#"INSERT INTO extension_ingest_log (id, tenant_id, source, payload, status)
            VALUES ($1, $2, $3, $4::jsonb, 'received')
            RETURNING *"#,
     )
@@ -51,7 +51,7 @@ pub async fn get_commands(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let commands = sqlx::query_as::<_, ExtensionCommand>(
-        r#"SELECT id, tenant_id AS aid, command, payload, status, delivered_at, created_at
+        r#"SELECT id, tenant_id AS tenant_id, command, payload, status, delivered_at, created_at
            FROM extension_commands
            WHERE tenant_id = $1 AND status = 'pending'
            ORDER BY created_at ASC"#,
@@ -78,6 +78,7 @@ use sqlx::FromRow;
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 struct IngestLogEntry {
     id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     aid: Uuid,
     source: String,
     payload: serde_json::Value,
@@ -89,6 +90,7 @@ struct IngestLogEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 struct ExtensionCommand {
     id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     aid: Uuid,
     command: String,
     payload: serde_json::Value,
@@ -249,7 +251,7 @@ pub async fn acknowledge_command(
                   result = COALESCE($2::jsonb, result),
                   acknowledged_at = NOW()
             WHERE id = $3 AND tenant_id = $4
-        RETURNING id, tenant_id AS aid, command, payload, status,
+        RETURNING id, tenant_id AS tenant_id, command, payload, status,
                   delivered_at, acknowledged_at, result, created_at"#,
     )
     .bind(status)
@@ -293,6 +295,7 @@ pub struct AckRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct AcknowledgedCommand {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub command: String,
     pub payload: serde_json::Value,

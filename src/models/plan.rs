@@ -26,6 +26,7 @@ pub struct PlanTier {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct AccountPlan {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub plan_id: Uuid,
     pub status: String,
@@ -37,6 +38,7 @@ pub struct AccountPlan {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Invoice {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub plan_id: Uuid,
     /// `invoices.amount` is NUMERIC(10,2) (migrations/010_create_plans.sql). sqlx cannot decode

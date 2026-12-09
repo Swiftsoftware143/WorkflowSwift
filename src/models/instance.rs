@@ -8,6 +8,7 @@ pub struct WorkflowInstance {
     pub id: Uuid,
     pub workflow_id: Uuid,
     pub client_id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub name: String,
     pub status: String,

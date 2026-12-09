@@ -261,7 +261,7 @@ pub async fn coreswift_push(
     } else {
         // Manual fallback with no body: push the latest captured lead for this account.
         let row = sqlx::query(
-            "SELECT name, email, phone, company, source FROM leads WHERE aid = $1 ORDER BY created_at DESC LIMIT 1",
+            "SELECT name, email, phone, company, source FROM leads WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1",
         )
         .bind(aid)
         .fetch_optional(&state.db)

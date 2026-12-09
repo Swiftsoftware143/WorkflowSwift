@@ -110,7 +110,7 @@ async fn question_payload(
 /// The account's stored answers as a key→value map (with the form version answered).
 async fn stored_answers(state: &AppState, aid: Uuid) -> Result<Value, AppError> {
     let rows: Vec<(String, Value, i32)> = sqlx::query_as(
-        "SELECT question_key, value, form_version FROM onboarding_answers WHERE aid = $1",
+        "SELECT question_key, value, form_version FROM onboarding_answers WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -292,9 +292,9 @@ pub async fn submit_answers(
         }
 
         sqlx::query(
-            "INSERT INTO onboarding_answers (id, aid, question_key, question_label, value, form_version)
+            "INSERT INTO onboarding_answers (id, tenant_id, question_key, question_label, value, form_version)
              VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (aid, question_key)
+             ON CONFLICT (tenant_id, question_key)
              DO UPDATE SET value = EXCLUDED.value, question_label = EXCLUDED.question_label,
                            form_version = EXCLUDED.form_version, updated_at = NOW()",
         )
@@ -653,9 +653,9 @@ pub async fn admin_get_answers(
             let aid = Uuid::parse_str(aid_str)
                 .map_err(|_| AppError::Validation("account is not a uuid".to_string()))?;
             sqlx::query_as(
-                "SELECT a.aid, a.question_key, a.question_label, a.value, a.form_version, a.answered_at::text
+                "SELECT a.tenant_id, a.question_key, a.question_label, a.value, a.form_version, a.answered_at::text
                  FROM onboarding_answers a
-                 WHERE a.aid = $1
+                 WHERE a.tenant_id = $1
                  ORDER BY a.question_key",
             )
             .bind(aid)
@@ -664,9 +664,9 @@ pub async fn admin_get_answers(
         }
         None => {
             sqlx::query_as(
-                "SELECT a.aid, a.question_key, a.question_label, a.value, a.form_version, a.answered_at::text
+                "SELECT a.tenant_id, a.question_key, a.question_label, a.value, a.form_version, a.answered_at::text
                  FROM onboarding_answers a
-                 ORDER BY a.aid, a.question_key",
+                 ORDER BY a.tenant_id, a.question_key",
             )
             .fetch_all(&state.db)
             .await?

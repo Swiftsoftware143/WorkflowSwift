@@ -598,7 +598,7 @@ pub async fn mint_user_key_on(
 
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO user_api_keys (id, user_id, aid, key_type, key_hash, key_prefix, label, key_encrypted)
+        "INSERT INTO user_api_keys (id, user_id, tenant_id, key_type, key_hash, key_prefix, label, key_encrypted)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
@@ -678,7 +678,7 @@ pub async fn reveal_user_key(
 
     let aid = Uuid::parse_str(&claims.aid).ok();
     if let Err(e) = sqlx::query(
-        "INSERT INTO api_key_reveals (id, key_id, aid, user_id, key_prefix)
+        "INSERT INTO api_key_reveals (id, key_id, tenant_id, user_id, key_prefix)
          VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(Uuid::new_v4())
@@ -784,7 +784,7 @@ pub async fn backfill_missing_keys(db: &sqlx::PgPool) -> Result<usize, AppError>
         .await?;
 
     let users: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT u.id, u.aid FROM users u
+        "SELECT u.id, u.tenant_id FROM users u
          WHERE u.is_active = true
            AND NOT EXISTS (
                 SELECT 1 FROM user_api_keys k WHERE k.user_id = u.id AND k.is_active = true

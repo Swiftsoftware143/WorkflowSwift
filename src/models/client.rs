@@ -6,6 +6,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Client {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub name: String,
     pub email: Option<String>,

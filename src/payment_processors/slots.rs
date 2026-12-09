@@ -163,7 +163,7 @@ pub async fn load(db: &sqlx::PgPool, aid: Uuid, provider: &str) -> Result<Option
 /// the platform-level arm in checkout is the legacy `payment_providers` table, not a slot.
 pub async fn active_for(db: &sqlx::PgPool, aid: Uuid) -> Option<(String, &'static str)> {
     let provider: Option<String> = sqlx::query_scalar::<_, String>(
-        "SELECT active_provider FROM payment_processor_settings WHERE aid = $1",
+        "SELECT active_provider FROM payment_processor_settings WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_optional(db)
@@ -291,9 +291,9 @@ pub async fn set_active(
         })?;
 
     sqlx::query(
-        "INSERT INTO payment_processor_settings (aid, active_provider, updated_at) \
+        "INSERT INTO payment_processor_settings (tenant_id, active_provider, updated_at) \
          VALUES ($1, $2, NOW()) \
-         ON CONFLICT (aid) DO UPDATE \
+         ON CONFLICT (tenant_id) DO UPDATE \
             SET active_provider = EXCLUDED.active_provider, updated_at = NOW()",
     )
     .bind(aid)
@@ -372,9 +372,9 @@ pub async fn record_event(
 ) -> Result<bool, sqlx::Error> {
     let result = sqlx::query(
         "INSERT INTO payment_processor_webhook_events \
-             (aid, provider, event_id, event_type, signature_verified, replay_key, payload) \
+             (tenant_id, provider, event_id, event_type, signature_verified, replay_key, payload) \
          VALUES ($1, $2, $3, $4, true, $5, $6) \
-         ON CONFLICT (aid, provider, replay_key) WHERE replay_key IS NOT NULL DO NOTHING",
+         ON CONFLICT (tenant_id, provider, replay_key) WHERE replay_key IS NOT NULL DO NOTHING",
     )
     .bind(aid)
     .bind(provider)

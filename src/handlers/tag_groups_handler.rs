@@ -23,6 +23,7 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, FromRow)]
 pub struct TagGroup {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub name: String,
     pub description: String,
@@ -36,12 +37,12 @@ pub struct TagGroup {
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, name, description, created_at, updated_at FROM tag_groups"
+        "SELECT id, tenant_id, name, description, created_at, updated_at FROM tag_groups"
     };
 }
 
-const BY_AID_NAME: &str = concat!(cols!(), " WHERE aid = $1 ORDER BY name ASC");
-const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND aid = $2");
+const BY_AID_NAME: &str = concat!(cols!(), " WHERE tenant_id = $1 ORDER BY name ASC");
+const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND tenant_id = $2");
 
 /// The admin shell posts every form field as a plain string (an empty field is omitted), so
 /// accept a string and ignore anything else rather than 422-ing the whole request.
@@ -81,13 +82,15 @@ pub async fn create(
     }
     let description = text_field(&body, "description").unwrap_or_default();
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO tag_groups (id, aid, name, description) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(aid)
-        .bind(&name)
-        .bind(&description)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO tag_groups (id, tenant_id, name, description) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(aid)
+    .bind(&name)
+    .bind(&description)
+    .execute(&state.db)
+    .await?;
     let row = sqlx::query_as::<_, TagGroup>(BY_ID_AID)
         .bind(id)
         .bind(aid)
@@ -130,7 +133,7 @@ pub async fn update(
         .unwrap_or(existing.name);
     let description = text_field(&body, "description").unwrap_or(existing.description);
     sqlx::query(
-        "UPDATE tag_groups SET name = $1, description = $2, updated_at = NOW() WHERE id = $3 AND aid = $4",
+        "UPDATE tag_groups SET name = $1, description = $2, updated_at = NOW() WHERE id = $3 AND tenant_id = $4",
     )
     .bind(&name)
     .bind(&description)
@@ -152,7 +155,7 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = account_id(&claims)?;
-    let result = sqlx::query("DELETE FROM tag_groups WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM tag_groups WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)

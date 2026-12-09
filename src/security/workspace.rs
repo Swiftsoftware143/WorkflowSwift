@@ -109,7 +109,7 @@ pub async fn verify_workspace_access(
 ) -> Result<(), crate::error::AppError> {
     if let Some(ws_id) = workspace_id {
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND aid = $2)",
+            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND tenant_id = $2)",
         )
         .bind(ws_id)
         .bind(aid)

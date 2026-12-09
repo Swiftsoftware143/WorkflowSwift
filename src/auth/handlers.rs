@@ -609,7 +609,7 @@ pub async fn me(
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| AppError::Unauthorized)?;
 
     let row = sqlx::query(
-        "SELECT id, aid, email, name, role, is_active, last_login_at, created_at, username, company, perm_is_super_admin \
+        "SELECT id, tenant_id, email, name, role, is_active, last_login_at, created_at, username, company, perm_is_super_admin \
          FROM users WHERE id = $1",
     )
     .bind(user_id)
@@ -618,7 +618,7 @@ pub async fn me(
     .ok_or(AppError::NotFound("User not found".to_string()))?;
 
     let aid: Uuid = row
-        .try_get("aid")
+        .try_get("tenant_id")
         .map_err(|e| AppError::Internal(e.to_string()))?;
     let plan_name = plan_name_for(&state.db, aid).await;
 
@@ -1457,7 +1457,7 @@ async fn audit_lock(
     // The row is best-effort: a failed audit write must never turn a lock into a 500. The WARN above
     // is the guaranteed line; this is the account-scoped copy.
     if let Err(e) = sqlx::query(
-        "INSERT INTO audit_logs (id, aid, user_id, action, entity_type, entity_id, changes, ip_address) \
+        "INSERT INTO audit_logs (id, tenant_id, user_id, action, entity_type, entity_id, changes, ip_address) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(Uuid::new_v4())
@@ -1657,7 +1657,7 @@ pub async fn reset_password(
 
     // The account is known from here, so the counter can be keyed by it as well as by the address.
     let owner: Option<(Uuid, String)> =
-        sqlx::query_as("SELECT aid, lower(email) FROM users WHERE id = $1")
+        sqlx::query_as("SELECT tenant_id, lower(email) FROM users WHERE id = $1")
             .bind(reset.1)
             .fetch_optional(&state.db)
             .await?;
@@ -1851,10 +1851,12 @@ pub async fn close_account(
     // Durable credentials are NOT covered by the session line, so they are retired explicitly.
     // Best-effort by design: the closure above is already committed, and a customer's right to
     // close outranks an audit detail — a failure is logged, never turned into a failed close.
-    match sqlx::query("UPDATE api_keys SET is_active = false WHERE aid = $1 AND is_active = true")
-        .bind(user.aid)
-        .execute(&state.db)
-        .await
+    match sqlx::query(
+        "UPDATE api_keys SET is_active = false WHERE tenant_id = $1 AND is_active = true",
+    )
+    .bind(user.aid)
+    .execute(&state.db)
+    .await
     {
         Ok(r) => tracing::info!(
             user = %user.id,
@@ -1945,11 +1947,12 @@ pub async fn erase_data(
     // sole non-owner who was never promoted still owns the account in practice).
     let is_owner = user.role == "company_admin";
     if !is_owner {
-        let active_users: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE aid = $1 AND is_active = true")
-                .bind(user.aid)
-                .fetch_one(&state.db)
-                .await?;
+        let active_users: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE tenant_id = $1 AND is_active = true",
+        )
+        .bind(user.aid)
+        .fetch_one(&state.db)
+        .await?;
         if active_users != 1 {
             return Err(AppError::Forbidden(
                 "Only the account owner can erase this account.".to_string(),

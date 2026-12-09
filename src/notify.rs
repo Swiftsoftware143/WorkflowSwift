@@ -161,7 +161,7 @@ pub async fn resolve_recipients(
             })?;
             sqlx::query_as(
                 "SELECT id, name, email, phone, role FROM users \
-                 WHERE aid = $1 AND id = $2 AND is_active = true",
+                 WHERE tenant_id = $1 AND id = $2 AND is_active = true",
             )
             .bind(aid)
             .bind(user_id)
@@ -174,7 +174,7 @@ pub async fn resolve_recipients(
             // where the account has no company_admin row: the oldest active person on it.
             let admin: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
                 "SELECT id, name, email, phone, role FROM users \
-                 WHERE aid = $1 AND is_active = true AND role = 'company_admin' \
+                 WHERE tenant_id = $1 AND is_active = true AND role = 'company_admin' \
                  ORDER BY created_at LIMIT 1",
             )
             .bind(aid)
@@ -186,7 +186,7 @@ pub async fn resolve_recipients(
             } else {
                 sqlx::query_as(
                     "SELECT id, name, email, phone, role FROM users \
-                     WHERE aid = $1 AND is_active = true ORDER BY created_at LIMIT 1",
+                     WHERE tenant_id = $1 AND is_active = true ORDER BY created_at LIMIT 1",
                 )
                 .bind(aid)
                 .fetch_all(pool)
@@ -197,7 +197,7 @@ pub async fn resolve_recipients(
         // SCOPE_ALL_USERS
         _ => sqlx::query_as(
             "SELECT id, name, email, phone, role FROM users \
-             WHERE aid = $1 AND is_active = true ORDER BY created_at",
+             WHERE tenant_id = $1 AND is_active = true ORDER BY created_at",
         )
         .bind(aid)
         .fetch_all(pool)
@@ -252,7 +252,7 @@ pub async fn per_hour_cap(pool: &PgPool, aid: Uuid) -> i64 {
     let plan: Option<i64> = sqlx::query_scalar(
         "SELECT t.max_notify_per_hour FROM account_plans p \
          JOIN plan_tiers t ON t.id = p.plan_id \
-         WHERE p.aid = $1 AND p.is_active = true AND p.status = 'active' \
+         WHERE p.tenant_id = $1 AND p.is_active = true AND p.status = 'active' \
          ORDER BY p.created_at DESC LIMIT 1",
     )
     .bind(aid)
@@ -284,7 +284,7 @@ pub async fn per_hour_cap(pool: &PgPool, aid: Uuid) -> i64 {
 pub async fn sends_last_hour(pool: &PgPool, aid: Uuid) -> i64 {
     sqlx::query_scalar(
         "SELECT count(*) FROM notify_send_attempts \
-         WHERE aid = $1 AND status = 'sent' AND created_at > now() - interval '1 hour'",
+         WHERE tenant_id = $1 AND status = 'sent' AND created_at > now() - interval '1 hour'",
     )
     .bind(aid)
     .fetch_one(pool)
@@ -310,7 +310,7 @@ pub struct Attempt<'a> {
 pub async fn record_attempt(pool: &PgPool, a: Attempt<'_>) {
     let _ = sqlx::query(
         "INSERT INTO notify_send_attempts \
-         (aid, workflow_id, step_index, channel, recipient, status, detail) \
+         (tenant_id, workflow_id, step_index, channel, recipient, status, detail) \
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(a.aid)

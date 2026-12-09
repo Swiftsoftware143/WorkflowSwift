@@ -2094,7 +2094,7 @@ pub async fn alert_run_failed(
     first_failure: &str,
 ) {
     let owner: Option<(String, String)> = sqlx::query_as(
-        "SELECT name, email FROM users WHERE aid = $1 AND is_active \
+        "SELECT name, email FROM users WHERE tenant_id = $1 AND is_active \
          ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC \
          LIMIT 1",
     )
@@ -2237,7 +2237,7 @@ pub async fn send_support_request_operator_alert(
 /// noise, so the alert is withheld (2026-11-18).
 pub(crate) async fn account_is_platform_admin(state: &AppState, aid: Uuid) -> bool {
     sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM users WHERE aid = $1 \
+        "SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id = $1 \
            AND (perm_is_super_admin OR role IN ('admin','super_admin')))",
     )
     .bind(aid)

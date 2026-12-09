@@ -83,7 +83,7 @@ pub async fn competitors(
                 created_at::text AS created_at, last_checked_at::text AS last_checked_at,
                 is_active
            FROM competitors
-          WHERE aid = $1
+          WHERE tenant_id = $1
           ORDER BY name
           LIMIT $2",
     )
@@ -121,7 +121,7 @@ pub async fn leads(
         "SELECT id::text AS id, name, email, phone, company, status, source,
                 created_at::text AS created_at
            FROM leads
-          WHERE aid = $1
+          WHERE tenant_id = $1
           ORDER BY created_at DESC
           LIMIT $2",
     )
@@ -203,7 +203,7 @@ pub async fn trends(
         "SELECT metric_key, metric_value::text AS metric_value,
                 recorded_at::text AS recorded_at, trigger_source
            FROM dashboard_data
-          WHERE aid = $1 AND is_active IS DISTINCT FROM false
+          WHERE tenant_id = $1 AND is_active IS DISTINCT FROM false
           ORDER BY recorded_at DESC
           LIMIT $2",
     )

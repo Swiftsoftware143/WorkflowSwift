@@ -18,6 +18,7 @@ use uuid::Uuid;
 #[derive(Debug, Serialize, FromRow)]
 pub struct Ticket {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub subject: String,
     pub description: Option<String>,
@@ -110,12 +111,12 @@ fn refuse_customer_close(claims: &Claims, status: Option<&str>) -> Result<(), Ap
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, subject, description, status, priority, source, created_at, updated_at, plan_slug, plan_applied_at, reply, replied_at FROM tickets"
+        "SELECT id, tenant_id, subject, description, status, priority, source, created_at, updated_at, plan_slug, plan_applied_at, reply, replied_at FROM tickets"
     };
 }
 
 const BY_ID: &str = concat!(cols!(), " WHERE id = $1");
-const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND aid = $2");
+const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND tenant_id = $2");
 
 pub async fn list(
     State(state): State<AppState>,
@@ -134,12 +135,12 @@ pub async fn list(
         0
     };
     let rows = if query.status.is_some() {
-        sqlx::query_as::<_, Ticket>("SELECT * FROM tickets WHERE aid=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4")
+        sqlx::query_as::<_, Ticket>("SELECT * FROM tickets WHERE tenant_id=$1 AND status=$2 ORDER BY created_at DESC LIMIT $3 OFFSET $4")
             .bind(aid).bind(&query.status).bind(limit).bind(offset)
             .fetch_all(&state.db).await?
     } else {
         sqlx::query_as::<_, Ticket>(
-            "SELECT * FROM tickets WHERE aid=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+            "SELECT * FROM tickets WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
         )
         .bind(aid)
         .bind(limit)
@@ -198,7 +199,7 @@ pub async fn file_signup_plan_request(
     // One press is one request, keyed on the TIER: a workspace with a Professional ask open can
     // still ask for Enterprise, and no visitor's pick may become two rows in the operator's queue.
     let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM tickets WHERE aid = $1 AND source = 'plan_request' AND plan_slug = $2 \
+        "SELECT id FROM tickets WHERE tenant_id = $1 AND source = 'plan_request' AND plan_slug = $2 \
          AND lower(status) NOT IN ('closed','resolved','done') ORDER BY created_at DESC LIMIT 1",
     )
     .bind(aid)
@@ -214,7 +215,7 @@ pub async fn file_signup_plan_request(
         format!("${yearly:.0}/year")
     };
     sqlx::query(
-        "INSERT INTO tickets (id, aid, subject, description, status, priority, source, plan_slug) \
+        "INSERT INTO tickets (id, tenant_id, subject, description, status, priority, source, plan_slug) \
          VALUES ($1,$2,$3,$4,'open','medium','plan_request',$5)",
     )
     .bind(Uuid::new_v4())
@@ -330,7 +331,7 @@ pub async fn create(
     if is_plan_request(&source) {
         if let Some(slug) = plan_slug.as_deref() {
             let existing: Option<Uuid> = sqlx::query_scalar(
-                "SELECT id FROM tickets WHERE aid = $1 AND source = $2 AND plan_slug = $3 \
+                "SELECT id FROM tickets WHERE tenant_id = $1 AND source = $2 AND plan_slug = $3 \
                  AND lower(status) NOT IN ('closed','resolved','done') \
                  ORDER BY created_at DESC LIMIT 1",
             )
@@ -388,7 +389,7 @@ pub async fn create(
         // One open ask per pack — the same rule plan requests carry, and keyed on the PACK so a
         // workspace asking for the Growth Pack is not swallowed by an open Starter request.
         let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM tickets WHERE aid = $1 AND source = 'credit_pack_request' \
+            "SELECT id FROM tickets WHERE tenant_id = $1 AND source = 'credit_pack_request' \
              AND credit_pack_id = $2 AND lower(status) NOT IN ('closed','resolved','done') \
              ORDER BY created_at DESC LIMIT 1",
         )
@@ -410,7 +411,7 @@ pub async fn create(
     } else {
         None
     };
-    sqlx::query("INSERT INTO tickets (id, aid, subject, description, status, priority, source, plan_slug, credit_pack_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+    sqlx::query("INSERT INTO tickets (id, tenant_id, subject, description, status, priority, source, plan_slug, credit_pack_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
         .bind(id).bind(aid).bind(&b.subject).bind(&description).bind(&status).bind(&priority).bind(&source)
         .bind(plan_slug.as_deref())
         .bind(credit_pack_id)
@@ -494,7 +495,7 @@ pub(crate) async fn notify_plan_request_receipt(
     subject: &str,
 ) -> bool {
     let owner: Option<(String, String)> = sqlx::query_as(
-        "SELECT name, email FROM users WHERE aid = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
+        "SELECT name, email FROM users WHERE tenant_id = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
     )
     .bind(aid)
     .fetch_optional(&state.db)
@@ -536,7 +537,7 @@ pub(crate) async fn notify_plan_request_receipt_to_customer(
         return false;
     }
     let owner: Option<(String, String)> = sqlx::query_as(
-        "SELECT name, email FROM users WHERE aid = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
+        "SELECT name, email FROM users WHERE tenant_id = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
     )
     .bind(aid)
     .fetch_optional(&state.db)
@@ -591,7 +592,7 @@ pub(crate) async fn notify_support_request_receipt(
         return false;
     }
     let owner: Option<(String, String)> = sqlx::query_as(
-        "SELECT name, email FROM users WHERE aid = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
+        "SELECT name, email FROM users WHERE tenant_id = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
     )
     .bind(aid)
     .fetch_optional(&state.db)
@@ -648,7 +649,7 @@ pub async fn update(
     // THE WRITE THAT CLOSED THE REQUEST (kanban t_d23f1330): see `refuse_customer_close`. After the
     // scoped read (so a stranger still gets the same 404) and BEFORE the UPDATE.
     refuse_customer_close(&claims, b.status.as_deref())?;
-    sqlx::query("UPDATE tickets SET subject=COALESCE($2,subject), description=COALESCE($3,description), status=COALESCE($4,status), priority=COALESCE($5,priority), updated_at=NOW() WHERE id=$1 AND aid=$6")
+    sqlx::query("UPDATE tickets SET subject=COALESCE($2,subject), description=COALESCE($3,description), status=COALESCE($4,status), priority=COALESCE($5,priority), updated_at=NOW() WHERE id=$1 AND tenant_id=$6")
         .bind(id)
         .bind(b.subject.as_ref().unwrap_or(&cur.subject))
         .bind(b.description.as_ref().or(cur.description.as_ref()))
@@ -669,7 +670,7 @@ pub async fn delete(
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    let r = sqlx::query("DELETE FROM tickets WHERE id=$1 AND aid=$2")
+    let r = sqlx::query("DELETE FROM tickets WHERE id=$1 AND tenant_id=$2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -700,6 +701,7 @@ pub struct AdminTicket {
     pub id: Uuid,
     /// NULL for a message filed from the contact page: that visitor has no workspace (migration
     /// 101), and an inner assumption of a workspace would hide the row from the operator.
+    #[sqlx(rename = "tenant_id")]
     pub aid: Option<Uuid>,
     /// The address the visitor typed on the contact page; '' on every workspace ticket.
     #[sqlx(default)]
@@ -799,7 +801,7 @@ pub async fn list_all(
     };
     let offset = if q.page > 1 { (q.page - 1) * limit } else { 0 };
     let rows = sqlx::query_as::<_, AdminTicket>(
-        "SELECT t.id, t.aid, COALESCE(a.name, 'Website visitor') AS account_name, t.subject, t.description, t.status, t.priority, t.source, t.created_at, t.updated_at, t.plan_slug, COALESCE(pt.name, t.plan_slug) AS plan_name, t.plan_applied_at, COALESCE(a.probe_harness, '') AS account_probe, t.reply, t.replied_at, COALESCE(t.requested_by, '') AS requested_by FROM tickets t LEFT JOIN accounts a ON a.id = t.aid LEFT JOIN plan_tiers pt ON pt.slug = t.plan_slug WHERE ($1::text IS NULL OR t.status = $1) AND ($2::text IS NULL OR t.source = $2) ORDER BY t.created_at DESC LIMIT $3 OFFSET $4",
+        "SELECT t.id, t.tenant_id, COALESCE(a.name, 'Website visitor') AS account_name, t.subject, t.description, t.status, t.priority, t.source, t.created_at, t.updated_at, t.plan_slug, COALESCE(pt.name, t.plan_slug) AS plan_name, t.plan_applied_at, COALESCE(a.probe_harness, '') AS account_probe, t.reply, t.replied_at, COALESCE(t.requested_by, '') AS requested_by FROM tickets t LEFT JOIN accounts a ON a.id = t.tenant_id LEFT JOIN plan_tiers pt ON pt.slug = t.plan_slug WHERE ($1::text IS NULL OR t.status = $1) AND ($2::text IS NULL OR t.source = $2) ORDER BY t.created_at DESC LIMIT $3 OFFSET $4",
     )
     .bind(q.status.as_deref())
     .bind(q.source.as_deref())
@@ -887,7 +889,7 @@ pub async fn admin_update_status(
         Option<Uuid>,
         bool,
     )> = sqlx::query_as(
-        "SELECT status, aid, plan_slug, (plan_applied_at IS NOT NULL), credit_pack_id, \
+        "SELECT status, tenant_id, plan_slug, (plan_applied_at IS NOT NULL), credit_pack_id, \
          (credits_applied_at IS NOT NULL) FROM tickets WHERE id = $1",
     )
     .bind(id)
@@ -978,7 +980,7 @@ pub async fn admin_update_status(
                     let current: Option<(String, f64)> = sqlx::query_as(
                         "SELECT pt.slug, COALESCE(pt.price_monthly, 0)::float8 \
                            FROM account_plans ap JOIN plan_tiers pt ON pt.id = ap.plan_id \
-                          WHERE ap.aid = $1 AND ap.status = 'active' \
+                          WHERE ap.tenant_id = $1 AND ap.status = 'active' \
                           ORDER BY ap.started_at DESC, ap.created_at DESC LIMIT 1",
                     )
                     .bind(ticket_aid)
@@ -1009,13 +1011,13 @@ pub async fn admin_update_status(
                         let mut tx = state.db.begin().await?;
                         sqlx::query(
                             "UPDATE account_plans SET status = 'superseded', is_active = false, expires_at = NOW() \
-                             WHERE aid = $1 AND status = 'active'",
+                             WHERE tenant_id = $1 AND status = 'active'",
                         )
                         .bind(ticket_aid)
                         .execute(&mut *tx)
                         .await?;
                         sqlx::query(
-                            "INSERT INTO account_plans (aid, plan_id, status, started_at) \
+                            "INSERT INTO account_plans (tenant_id, plan_id, status, started_at) \
                              VALUES ($1, $2, 'active', NOW())",
                         )
                         .bind(ticket_aid)
@@ -1079,7 +1081,7 @@ pub async fn admin_update_status(
                 Some((name, credits)) if credits > 0 => {
                     let mut tx = state.db.begin().await?;
                     sqlx::query(
-                        "INSERT INTO credit_transactions (id, aid, amount, transaction_type, description, reference_id) \
+                        "INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description, reference_id) \
                          VALUES ($1, $2, $3, 'grant', $4, $5)",
                     )
                     .bind(Uuid::new_v4())
@@ -1098,7 +1100,7 @@ pub async fn admin_update_status(
                     tx.commit().await?;
                     credits_applied = Some(credits);
                     credits_balance = sqlx::query_scalar(
-                        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+                        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
                     )
                     .bind(ticket_aid)
                     .fetch_one(&state.db)
@@ -1125,7 +1127,7 @@ pub async fn admin_update_status(
     // Re-read through the SAME joined select the list uses, so the console repaints an attributable
     // row (account name included) rather than a bare ticket.
     let row = sqlx::query_as::<_, AdminTicket>(
-        "SELECT t.id, t.aid, COALESCE(a.name, 'Website visitor') AS account_name, t.subject, t.description, t.status, t.priority, t.source, t.created_at, t.updated_at, t.plan_slug, COALESCE(pt.name, t.plan_slug) AS plan_name, t.plan_applied_at, COALESCE(a.probe_harness, '') AS account_probe, t.reply, t.replied_at, COALESCE(t.requested_by, '') AS requested_by FROM tickets t LEFT JOIN accounts a ON a.id = t.aid LEFT JOIN plan_tiers pt ON pt.slug = t.plan_slug WHERE t.id = $1",
+        "SELECT t.id, t.tenant_id, COALESCE(a.name, 'Website visitor') AS account_name, t.subject, t.description, t.status, t.priority, t.source, t.created_at, t.updated_at, t.plan_slug, COALESCE(pt.name, t.plan_slug) AS plan_name, t.plan_applied_at, COALESCE(a.probe_harness, '') AS account_probe, t.reply, t.replied_at, COALESCE(t.requested_by, '') AS requested_by FROM tickets t LEFT JOIN accounts a ON a.id = t.tenant_id LEFT JOIN plan_tiers pt ON pt.slug = t.plan_slug WHERE t.id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -1249,7 +1251,7 @@ pub async fn create_public(
     }
 
     let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM tickets WHERE aid IS NULL AND lower(requested_by) = $1 \
+        "SELECT id FROM tickets WHERE tenant_id IS NULL AND lower(requested_by) = $1 \
            AND lower(subject) = lower($2) AND status IN ('open','in_progress') \
          ORDER BY created_at DESC LIMIT 1",
     )
@@ -1270,7 +1272,7 @@ pub async fn create_public(
 
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO tickets (id, aid, subject, description, status, priority, source, requested_by) \
+        "INSERT INTO tickets (id, tenant_id, subject, description, status, priority, source, requested_by) \
          VALUES ($1, NULL, $2, $3, 'open', 'medium', 'contact_form', $4)",
     )
     .bind(id)
@@ -1332,7 +1334,7 @@ pub async fn support_answer(
     })?;
     let row: Option<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT subject, status, reply, replied_at::text FROM tickets \
-          WHERE id = $1 AND aid IS NULL AND lower(requested_by) = $2",
+          WHERE id = $1 AND tenant_id IS NULL AND lower(requested_by) = $2",
     )
     .bind(id)
     .bind(&email)
@@ -1405,7 +1407,7 @@ async fn notify_customer(
     }
     let aid = ticket.aid.unwrap_or_else(Uuid::nil);
     let owner: Option<(String, String)> = sqlx::query_as(
-        "SELECT name, email FROM users WHERE aid = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
+        "SELECT name, email FROM users WHERE tenant_id = $1 AND is_active ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC LIMIT 1",
     )
     .bind(aid)
     .fetch_optional(&state.db)

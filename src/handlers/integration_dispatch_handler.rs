@@ -69,7 +69,7 @@ pub async fn dispatch_integration(
         "SELECT COALESCE(it.webhook_url, ''), COALESCE(it.allowed_domains, ARRAY[]::TEXT[])::text[], COALESCE(it.daily_limit, 1000), pp.base_url
          FROM integration_targets it
          LEFT JOIN integration_provider_presets pp ON pp.key = it.provider_preset
-         WHERE it.id = $1 AND it.aid = $2 AND it.is_active = true"
+         WHERE it.id = $1 AND it.tenant_id = $2 AND it.is_active = true"
     )
     .bind(target_id)
     .bind(aid)
@@ -148,7 +148,7 @@ pub async fn forward_dispatch(
         "SELECT it.webhook_url, it.provider_preset, it.api_key AS target_api_key, pp.base_url as preset_base_url
          FROM integration_targets it
          LEFT JOIN integration_provider_presets pp ON pp.key = it.provider_preset
-         WHERE it.id = $1 AND it.aid = $2 AND it.is_active = true",
+         WHERE it.id = $1 AND it.tenant_id = $2 AND it.is_active = true",
     )
     .bind(target_id)
     .bind(aid)

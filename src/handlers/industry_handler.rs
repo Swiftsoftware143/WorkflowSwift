@@ -74,7 +74,7 @@ pub async fn get_account_industry(
                   tc.icon, ti.dashboard_id, ti.is_active
            FROM account_industries ti
            LEFT JOIN template_categories tc ON tc.slug = ti.industry_slug
-           WHERE ti.aid = $1
+           WHERE ti.tenant_id = $1
            ORDER BY ti.created_at"#,
     )
     .bind(aid)
@@ -146,7 +146,7 @@ pub async fn set_account_industry(
 
     // Check plan limits for multi-industry
     let is_new = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM account_industries WHERE aid = $1 AND industry_slug = $2",
+        "SELECT COUNT(*) FROM account_industries WHERE tenant_id = $1 AND industry_slug = $2",
     )
     .bind(aid)
     .bind(industry_slug)
@@ -173,7 +173,7 @@ pub async fn set_account_industry(
     // active on a one-industry plan (measured live on the first cut of this fix).
     let active_others: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM account_industries \
-         WHERE aid = $1 AND is_active = true AND industry_slug <> $2",
+         WHERE tenant_id = $1 AND is_active = true AND industry_slug <> $2",
     )
     .bind(aid)
     .bind(industry_slug)
@@ -195,7 +195,7 @@ pub async fn set_account_industry(
     if single_slot {
         sqlx::query(
             "UPDATE account_industries SET is_active = false, updated_at = NOW() \
-             WHERE aid = $1 AND industry_slug <> $2",
+             WHERE tenant_id = $1 AND industry_slug <> $2",
         )
         .bind(aid)
         .bind(industry_slug)
@@ -262,7 +262,7 @@ pub async fn apply_industry(
     // Dashboard name uses the human-readable category name, not the slug
     let dashboard_name = format!("{} Dashboard", industry_name);
     let dashboard_id = match sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM dashboards WHERE aid = $1 AND name = $2 LIMIT 1",
+        "SELECT id FROM dashboards WHERE tenant_id = $1 AND name = $2 LIMIT 1",
     )
     .bind(aid)
     .bind(&dashboard_name)
@@ -273,7 +273,7 @@ pub async fn apply_industry(
         None => {
             let id = Uuid::new_v4();
             sqlx::query(
-                r#"INSERT INTO dashboards (id, aid, name, description)
+                r#"INSERT INTO dashboards (id, tenant_id, name, description)
                    VALUES ($1, $2, $3, $4)"#,
             )
             .bind(id)
@@ -292,9 +292,9 @@ pub async fn apply_industry(
 
     // Upsert into account_industries
     sqlx::query(
-        r#"INSERT INTO account_industries (aid, industry_slug, dashboard_id, is_active)
+        r#"INSERT INTO account_industries (tenant_id, industry_slug, dashboard_id, is_active)
            VALUES ($1, $2, $3, true)
-           ON CONFLICT (aid, industry_slug)
+           ON CONFLICT (tenant_id, industry_slug)
            DO UPDATE SET dashboard_id = EXCLUDED.dashboard_id, is_active = true, updated_at = NOW()"#,
     )
     .bind(aid)
@@ -336,7 +336,7 @@ pub async fn remove_account_industry(
         // Check if there are other industries — auto-switch primary if possible
         let other: Option<String> = sqlx::query_scalar(
             "SELECT industry_slug FROM account_industries 
-             WHERE aid = $1 AND industry_slug != $2 AND is_active = true 
+             WHERE tenant_id = $1 AND industry_slug != $2 AND is_active = true 
              LIMIT 1",
         )
         .bind(aid)
@@ -362,7 +362,7 @@ pub async fn remove_account_industry(
 
     // Soft-deactivate (don't delete dashboards/data)
     sqlx::query(
-        "UPDATE account_industries SET is_active = false, updated_at = NOW() WHERE aid = $1 AND industry_slug = $2"
+        "UPDATE account_industries SET is_active = false, updated_at = NOW() WHERE tenant_id = $1 AND industry_slug = $2"
     )
     .bind(aid)
     .bind(&slug)
@@ -771,7 +771,7 @@ pub async fn latest_widget_metric(
 ) -> Result<Option<Value>, sqlx::Error> {
     sqlx::query_scalar(
         r#"SELECT metric_value FROM dashboard_data
-           WHERE aid = $1 AND metric_key = ANY($2::text[])
+           WHERE tenant_id = $1 AND metric_key = ANY($2::text[])
            ORDER BY recorded_at DESC LIMIT 1"#,
     )
     .bind(aid)
@@ -806,7 +806,7 @@ async fn live_widget_value(
     if key.ends_with("_active_projects") {
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM workflow_instances \
-             WHERE aid = $1 AND COALESCE(is_active, true) \
+             WHERE tenant_id = $1 AND COALESCE(is_active, true) \
                AND status NOT IN ('completed', 'failed', 'cancelled')",
         )
         .bind(aid)
@@ -817,7 +817,7 @@ async fn live_widget_value(
     }
     if key.ends_with("_completed_count") {
         let n: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM workflow_instances WHERE aid = $1 AND status = 'completed'",
+            "SELECT COUNT(*) FROM workflow_instances WHERE tenant_id = $1 AND status = 'completed'",
         )
         .bind(aid)
         .fetch_one(db)
@@ -828,7 +828,7 @@ async fn live_widget_value(
     if key.ends_with("_integrations") {
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM integration_targets \
-             WHERE aid = $1 AND COALESCE(is_active, true)",
+             WHERE tenant_id = $1 AND COALESCE(is_active, true)",
         )
         .bind(aid)
         .fetch_one(db)
@@ -847,7 +847,7 @@ async fn live_widget_value(
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM workflow_instance_steps s \
              JOIN workflow_instances i ON i.id = s.instance_id \
-             WHERE i.aid = $1 AND COALESCE(i.is_active, true) \
+             WHERE i.tenant_id = $1 AND COALESCE(i.is_active, true) \
                AND i.status NOT IN ('completed', 'failed', 'cancelled') \
                AND COALESCE(s.is_active, true) \
                AND s.completed_at IS NULL \
@@ -865,7 +865,7 @@ async fn live_widget_value(
         // `paid_at` is the structural fact that the invoice was paid; the status vocabulary is
         // not asserted here. SUM over no rows is NULL, and no paid invoice genuinely means 0.
         let total: Option<f64> = sqlx::query_scalar(
-            "SELECT SUM(amount)::float8 FROM invoices WHERE aid = $1 AND paid_at IS NOT NULL",
+            "SELECT SUM(amount)::float8 FROM invoices WHERE tenant_id = $1 AND paid_at IS NOT NULL",
         )
         .bind(aid)
         .fetch_one(db)
@@ -891,7 +891,7 @@ pub async fn get_dashboard_widgets(
         Some(slug) => {
             // Verify account actually has this industry
             let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM account_industries WHERE aid = $1 AND industry_slug = $2 AND is_active = true)"
+                "SELECT EXISTS(SELECT 1 FROM account_industries WHERE tenant_id = $1 AND industry_slug = $2 AND is_active = true)"
             )
             .bind(aid)
             .bind(slug)
@@ -927,7 +927,7 @@ pub async fn get_dashboard_widgets(
     let dashboard_name = format!("{} Dashboard", industry_name);
 
     let dashboard_id: Uuid = match sqlx::query_scalar(
-        "SELECT id FROM dashboards WHERE aid = $1 AND name = $2 LIMIT 1",
+        "SELECT id FROM dashboards WHERE tenant_id = $1 AND name = $2 LIMIT 1",
     )
     .bind(aid)
     .bind(&dashboard_name)
@@ -938,7 +938,7 @@ pub async fn get_dashboard_widgets(
         None => {
             let id = Uuid::new_v4();
             sqlx::query(
-                r#"INSERT INTO dashboards (id, aid, name, description)
+                r#"INSERT INTO dashboards (id, tenant_id, name, description)
                    VALUES ($1, $2, $3, $4)"#,
             )
             .bind(id)
@@ -951,9 +951,9 @@ pub async fn get_dashboard_widgets(
 
             // Also ensure account_industries record exists
             sqlx::query(
-                r#"INSERT INTO account_industries (aid, industry_slug, dashboard_id)
+                r#"INSERT INTO account_industries (tenant_id, industry_slug, dashboard_id)
                    VALUES ($1, $2, $3)
-                   ON CONFLICT (aid, industry_slug) DO UPDATE SET dashboard_id = EXCLUDED.dashboard_id"#
+                   ON CONFLICT (tenant_id, industry_slug) DO UPDATE SET dashboard_id = EXCLUDED.dashboard_id"#
             )
             .bind(aid)
             .bind(&industry_slug)
@@ -1086,13 +1086,15 @@ async fn create_dashboard(
     description: &str,
 ) -> ApiResult<Uuid> {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO dashboards (id, aid, name, description) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(aid)
-        .bind(name)
-        .bind(description)
-        .execute(&state.db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO dashboards (id, tenant_id, name, description) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(id)
+    .bind(aid)
+    .bind(name)
+    .bind(description)
+    .execute(&state.db)
+    .await?;
     Ok(id)
 }
 
@@ -1128,47 +1130,48 @@ pub async fn push_widget_data(
         .ok_or_else(|| AppError::Validation("value required".to_string()))?;
 
     // If industry_slug specified, find that dashboard; otherwise use primary
-    let dashboard_id: Uuid = if let Some(industry_slug) =
-        req.get("industry_slug").and_then(|v| v.as_str())
-    {
-        // Look up the human-readable category name for dashboard name matching
-        let industry_name: String =
-            sqlx::query_scalar("SELECT name FROM template_categories WHERE slug = $1")
-                .bind(industry_slug)
-                .fetch_optional(&state.db)
-                .await?
-                .unwrap_or_else(|| industry_slug.to_string());
+    let dashboard_id: Uuid =
+        if let Some(industry_slug) = req.get("industry_slug").and_then(|v| v.as_str()) {
+            // Look up the human-readable category name for dashboard name matching
+            let industry_name: String =
+                sqlx::query_scalar("SELECT name FROM template_categories WHERE slug = $1")
+                    .bind(industry_slug)
+                    .fetch_optional(&state.db)
+                    .await?
+                    .unwrap_or_else(|| industry_slug.to_string());
 
-        let name = format!("{} Dashboard", industry_name);
-        match sqlx::query_scalar("SELECT id FROM dashboards WHERE aid = $1 AND name = $2 LIMIT 1")
+            let name = format!("{} Dashboard", industry_name);
+            match sqlx::query_scalar(
+                "SELECT id FROM dashboards WHERE tenant_id = $1 AND name = $2 LIMIT 1",
+            )
             .bind(aid)
             .bind(&name)
             .fetch_optional(&state.db)
             .await?
-        {
-            Some(id) => id,
-            // Auto-create if it doesn't exist
-            None => {
-                let description = format!("Your {} dashboard", industry_name);
-                create_dashboard(&state, aid, &name, &description).await?
+            {
+                Some(id) => id,
+                // Auto-create if it doesn't exist
+                None => {
+                    let description = format!("Your {} dashboard", industry_name);
+                    create_dashboard(&state, aid, &name, &description).await?
+                }
             }
-        }
-    } else {
-        match sqlx::query_scalar(
-            "SELECT id FROM dashboards WHERE aid = $1 ORDER BY created_at DESC LIMIT 1",
-        )
-        .bind(aid)
-        .fetch_optional(&state.db)
-        .await?
-        {
-            Some(id) => id,
-            None => create_dashboard(&state, aid, "Default", "Auto-created").await?,
-        }
-    };
+        } else {
+            match sqlx::query_scalar(
+                "SELECT id FROM dashboards WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(aid)
+            .fetch_optional(&state.db)
+            .await?
+            {
+                Some(id) => id,
+                None => create_dashboard(&state, aid, "Default", "Auto-created").await?,
+            }
+        };
 
     let data_id = Uuid::new_v4();
     sqlx::query(
-        r#"INSERT INTO dashboard_data (id, dashboard_id, aid, metric_key, metric_value)
+        r#"INSERT INTO dashboard_data (id, dashboard_id, tenant_id, metric_key, metric_value)
            VALUES ($1, $2, $3, $4, $5::jsonb)"#,
     )
     .bind(data_id)
@@ -1244,7 +1247,7 @@ mod tests {
         // control: the pre-fix read returns Ok(None) for the very same failing query
         let swallowed: Option<Value> = sqlx::query_scalar(
             r#"SELECT metric_value FROM dashboard_data
-               WHERE aid = $1 AND metric_key = $2
+               WHERE tenant_id = $1 AND metric_key = $2
                ORDER BY recorded_at DESC LIMIT 1"#,
         )
         .bind(aid)

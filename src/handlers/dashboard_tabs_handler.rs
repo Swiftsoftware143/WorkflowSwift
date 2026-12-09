@@ -46,7 +46,7 @@ pub async fn create_brand_monitor(
     let id = Uuid::new_v4();
 
     sqlx::query(
-        r#"INSERT INTO brand_monitor_items (id, aid, brand_name, keywords, sources)
+        r#"INSERT INTO brand_monitor_items (id, tenant_id, brand_name, keywords, sources)
            VALUES ($1, $2, $3, $4, $5)"#,
     )
     .bind(id)
@@ -78,7 +78,7 @@ pub async fn list_brand_monitors(
         r#"SELECT b.id::text, b.brand_name, b.keywords, b.sources, b.is_active, b.created_at::text,
                   (SELECT COUNT(*) FROM brand_monitor_results r WHERE r.brand_item_id = b.id) as result_count
            FROM brand_monitor_items b
-           WHERE b.aid = $1
+           WHERE b.tenant_id = $1
            ORDER BY b.created_at DESC"#,
     )
     .bind(aid)
@@ -114,7 +114,7 @@ pub async fn get_brand_monitor_results(
     let rows = sqlx::query(
         r#"SELECT id::text, source, source_url, title, snippet, sentiment, published_at::text, fetched_at::text
            FROM brand_monitor_results
-           WHERE brand_item_id = $1 AND aid = $2
+           WHERE brand_item_id = $1 AND tenant_id = $2
            ORDER BY fetched_at DESC
            LIMIT 100"#,
     )
@@ -150,7 +150,7 @@ pub async fn delete_brand_monitor(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM brand_monitor_items WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM brand_monitor_items WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -183,7 +183,7 @@ pub async fn create_competitor_watch(
     let id = Uuid::new_v4();
 
     sqlx::query(
-        r#"INSERT INTO competitor_watch_items (id, aid, competitor_name, competitor_website, competitor_social, watch_focus)
+        r#"INSERT INTO competitor_watch_items (id, tenant_id, competitor_name, competitor_website, competitor_social, watch_focus)
            VALUES ($1, $2, $3, $4, $5, $6)"#,
     )
     .bind(id)
@@ -214,7 +214,7 @@ pub async fn list_competitor_watches(
                   c.watch_focus, c.is_active, c.created_at::text,
                   (SELECT COUNT(*) FROM competitor_watch_results r WHERE r.competitor_id = c.id) as change_count
            FROM competitor_watch_items c
-           WHERE c.aid = $1
+           WHERE c.tenant_id = $1
            ORDER BY c.created_at DESC"#,
     )
     .bind(aid)
@@ -248,7 +248,7 @@ pub async fn get_competitor_changes(
     let rows = sqlx::query(
         r#"SELECT id::text, change_type, description, source_url, detected_at::text, alert_sent
            FROM competitor_watch_results
-           WHERE competitor_id = $1 AND aid = $2
+           WHERE competitor_id = $1 AND tenant_id = $2
            ORDER BY detected_at DESC
            LIMIT 100"#,
     )
@@ -282,7 +282,7 @@ pub async fn delete_competitor_watch(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM competitor_watch_items WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM competitor_watch_items WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -326,7 +326,7 @@ pub async fn create_prospecting(
     let id = Uuid::new_v4();
 
     sqlx::query(
-        r#"INSERT INTO prospecting_items (id, aid, industry, city, state)
+        r#"INSERT INTO prospecting_items (id, tenant_id, industry, city, state)
            VALUES ($1, $2, $3, $4, $5)"#,
     )
     .bind(id)
@@ -355,7 +355,7 @@ pub async fn list_prospectings(
         r#"SELECT p.id::text, p.industry, p.city, p.state, p.search_query, p.is_active, p.created_at::text,
                   (SELECT COUNT(*) FROM prospecting_results r WHERE r.prospecting_id = p.id) as result_count
            FROM prospecting_items p
-           WHERE p.aid = $1
+           WHERE p.tenant_id = $1
            ORDER BY p.created_at DESC"#,
     )
     .bind(aid)
@@ -393,7 +393,7 @@ pub async fn get_prospecting_results(
         r#"SELECT id::text, business_name, business_website, business_phone, business_email,
                   business_address, source, source_url, social_links, rating, review_count, fetched_at::text
            FROM prospecting_results
-           WHERE prospecting_id = $1 AND aid = $2
+           WHERE prospecting_id = $1 AND tenant_id = $2
            ORDER BY rating DESC NULLS LAST, business_name ASC
            LIMIT 200"#,
     )
@@ -438,7 +438,7 @@ pub async fn delete_prospecting(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM prospecting_items WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM prospecting_items WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -469,9 +469,9 @@ pub async fn get_dashboard_tabs(
 
     for (i, (tab_type, label)) in default_tabs.iter().enumerate() {
         sqlx::query(
-            r#"INSERT INTO dashboard_tab_config (id, aid, tab_type, tab_label, sort_order, is_visible)
+            r#"INSERT INTO dashboard_tab_config (id, tenant_id, tab_type, tab_label, sort_order, is_visible)
                VALUES ($1, $2, $3, $4, $5, true)
-               ON CONFLICT (aid, tab_type) DO NOTHING"#,
+               ON CONFLICT (tenant_id, tab_type) DO NOTHING"#,
         )
         .bind(Uuid::new_v4())
         .bind(aid)
@@ -486,7 +486,7 @@ pub async fn get_dashboard_tabs(
     let rows = sqlx::query(
         r#"SELECT id::text, tab_type, tab_label, sort_order, is_visible
            FROM dashboard_tab_config
-           WHERE aid = $1
+           WHERE tenant_id = $1
            ORDER BY sort_order"#,
     )
     .bind(aid)

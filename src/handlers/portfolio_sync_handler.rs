@@ -101,7 +101,7 @@ async fn seat_top_plan(
     account_id: Uuid,
 ) -> Result<Option<String>, AppError> {
     let has_active: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM account_plans WHERE aid = $1 AND status = 'active')",
+        "SELECT EXISTS (SELECT 1 FROM account_plans WHERE tenant_id = $1 AND status = 'active')",
     )
     .bind(account_id)
     .fetch_one(&mut **tx)
@@ -120,7 +120,7 @@ async fn seat_top_plan(
         return Ok(None);
     };
     sqlx::query(
-        "INSERT INTO account_plans (aid, plan_id, status, started_at) \
+        "INSERT INTO account_plans (tenant_id, plan_id, status, started_at) \
          VALUES ($1, $2, 'active', NOW()) ON CONFLICT DO NOTHING",
     )
     .bind(account_id)
@@ -154,7 +154,7 @@ async fn provision_owner(
     email: &str,
 ) -> Result<ProvisionOutcome, AppError> {
     let existing: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id, password_hash FROM users WHERE aid = $1 AND lower(email) = lower($2) LIMIT 1",
+        "SELECT id, password_hash FROM users WHERE tenant_id = $1 AND lower(email) = lower($2) LIMIT 1",
     )
     .bind(account_id)
     .bind(email)
@@ -183,7 +183,7 @@ async fn provision_owner(
             let derived = derive_password(sync_key, portfolio_id);
             let hash = crate::auth::api_key_auth::argon2_hash(derived.clone()).await?;
             sqlx::query(
-                r#"INSERT INTO users (id, aid, email, password_hash, name, role, is_active, created_at, updated_at)
+                r#"INSERT INTO users (id, tenant_id, email, password_hash, name, role, is_active, created_at, updated_at)
                    VALUES ($1, $2, $3, $4, $5, 'user', true, NOW(), NOW())"#,
             )
             .bind(uid)
@@ -198,7 +198,7 @@ async fn provision_owner(
     };
 
     let live_prefix: Option<String> = sqlx::query_scalar(
-        "SELECT prefix FROM api_keys WHERE aid = $1 AND is_active = true LIMIT 1",
+        "SELECT prefix FROM api_keys WHERE tenant_id = $1 AND is_active = true LIMIT 1",
     )
     .bind(account_id)
     .fetch_optional(&mut **tx)
@@ -390,7 +390,7 @@ async fn resolve_company_id(
     email: &str,
 ) -> Result<Option<Uuid>, AppError> {
     let by_aid: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM portfolio_companies WHERE aid = $1 LIMIT 1")
+        sqlx::query_scalar("SELECT id FROM portfolio_companies WHERE tenant_id = $1 LIMIT 1")
             .bind(account_id)
             .fetch_optional(db)
             .await?;
@@ -474,7 +474,7 @@ async fn find_existing_company(
     //    adopt. slug → name → email.
     if !slug.trim().is_empty() {
         let a: Option<Uuid> =
-            sqlx::query_scalar("SELECT aid FROM portfolio_companies WHERE slug = $1 LIMIT 1")
+            sqlx::query_scalar("SELECT tenant_id FROM portfolio_companies WHERE slug = $1 LIMIT 1")
                 .bind(slug.trim())
                 .fetch_optional(db)
                 .await?;
@@ -487,7 +487,7 @@ async fn find_existing_company(
     }
     if !name.trim().is_empty() {
         let a: Option<Uuid> =
-            sqlx::query_scalar("SELECT aid FROM portfolio_companies WHERE name = $1 LIMIT 1")
+            sqlx::query_scalar("SELECT tenant_id FROM portfolio_companies WHERE name = $1 LIMIT 1")
                 .bind(name.trim())
                 .fetch_optional(db)
                 .await?;
@@ -499,11 +499,12 @@ async fn find_existing_company(
         }
     }
     if !email.trim().is_empty() {
-        let a: Option<Uuid> =
-            sqlx::query_scalar("SELECT aid FROM portfolio_companies WHERE email = $1 LIMIT 1")
-                .bind(email.trim())
-                .fetch_optional(db)
-                .await?;
+        let a: Option<Uuid> = sqlx::query_scalar(
+            "SELECT tenant_id FROM portfolio_companies WHERE email = $1 LIMIT 1",
+        )
+        .bind(email.trim())
+        .fetch_optional(db)
+        .await?;
         if let Some(a) = a {
             return Ok(Some(AdoptedCompany {
                 account_id: a,
@@ -543,7 +544,7 @@ async fn adopt_existing_company(
     match (found.company_id, payload_pid) {
         (Some(cid), _) => {
             sqlx::query(
-                "UPDATE portfolio_companies SET aid = $1, name = $2, slug = $3, email = $4, updated_at = NOW() WHERE id = $5",
+                "UPDATE portfolio_companies SET tenant_id = $1, name = $2, slug = $3, email = $4, updated_at = NOW() WHERE id = $5",
             )
             .bind(found.account_id)
             .bind(name)
@@ -555,7 +556,7 @@ async fn adopt_existing_company(
         }
         (None, Some(pid)) => {
             sqlx::query(
-                "INSERT INTO portfolio_companies (id, aid, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET aid = EXCLUDED.aid, name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()",
+                "INSERT INTO portfolio_companies (id, tenant_id, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()",
             )
             .bind(pid)
             .bind(found.account_id)
@@ -685,7 +686,7 @@ pub async fn portfolio_sync_internal(
                         ),
                         other => other.into(),
                     })?;
-                sqlx::query("INSERT INTO portfolio_companies (id, aid, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()")
+                sqlx::query("INSERT INTO portfolio_companies (id, tenant_id, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()")
                     .bind(pid).bind(tid).bind(&name).bind(&slug).bind(&email)
                     .execute(&mut *tx).await?;
                 let prov = provision_for_company(&state, &mut tx, tid, pid, &name, &email).await?;
@@ -735,7 +736,7 @@ pub async fn portfolio_sync_internal(
                     // and the company).
                     let mut tx = state.db.begin().await?;
                     mirror_account(&mut tx, tid, &name, &account_slug).await?;
-                    sqlx::query("INSERT INTO portfolio_companies (id, aid, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()")
+                    sqlx::query("INSERT INTO portfolio_companies (id, tenant_id, name, slug, email) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, slug = EXCLUDED.slug, email = EXCLUDED.email, updated_at = NOW()")
                         .bind(pid).bind(tid).bind(&name).bind(&account_slug).bind(&email)
                         .execute(&mut *tx).await?;
                     // The catch-up mirror is a portfolio company too: its owner gets a login, in
@@ -747,11 +748,12 @@ pub async fn portfolio_sync_internal(
                     // The company row exists. Its OWNER LOGIN may still be missing — the pre-fix
                     // mirror never created one — so provisioning runs on the account the row is
                     // scoped to. This is the arm that repairs a company that already synced.
-                    let aid: Option<Uuid> =
-                        sqlx::query_scalar("SELECT aid FROM portfolio_companies WHERE id = $1")
-                            .bind(pid)
-                            .fetch_optional(&state.db)
-                            .await?;
+                    let aid: Option<Uuid> = sqlx::query_scalar(
+                        "SELECT tenant_id FROM portfolio_companies WHERE id = $1",
+                    )
+                    .bind(pid)
+                    .fetch_optional(&state.db)
+                    .await?;
                     if let Some(aid) = aid {
                         let mut tx = state.db.begin().await?;
                         prov =

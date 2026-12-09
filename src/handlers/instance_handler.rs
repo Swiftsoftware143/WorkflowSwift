@@ -19,7 +19,7 @@ pub async fn list_instances(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let instances = sqlx::query_as::<_, WorkflowInstance>(
-        "SELECT * FROM workflow_instances WHERE aid = $1 ORDER BY created_at DESC",
+        "SELECT * FROM workflow_instances WHERE tenant_id = $1 ORDER BY created_at DESC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -36,7 +36,7 @@ pub async fn get_instance(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let instance = sqlx::query_as::<_, WorkflowInstance>(
-        "SELECT * FROM workflow_instances WHERE id = $1 AND aid = $2",
+        "SELECT * FROM workflow_instances WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -65,7 +65,7 @@ pub async fn update_instance(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let _existing = sqlx::query_as::<_, WorkflowInstance>(
-        "SELECT * FROM workflow_instances WHERE id = $1 AND aid = $2",
+        "SELECT * FROM workflow_instances WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -133,7 +133,7 @@ pub async fn instance_callback(
         let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
         let owned: bool = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM workflow_instances WHERE id = $1 AND aid = $2)",
+            "SELECT EXISTS(SELECT 1 FROM workflow_instances WHERE id = $1 AND tenant_id = $2)",
         )
         .bind(id)
         .bind(aid)
@@ -242,7 +242,7 @@ pub async fn list_instance_logs(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let owned: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM workflow_instances WHERE id = $1 AND aid = $2")
+        sqlx::query_scalar("SELECT id FROM workflow_instances WHERE id = $1 AND tenant_id = $2")
             .bind(id)
             .bind(aid)
             .fetch_optional(&state.db)
@@ -378,7 +378,7 @@ pub(crate) async fn decide_step_as(
         r#"SELECT s.id, s.step_type, s.status
            FROM workflow_instance_steps s
            JOIN workflow_instances i ON i.id = s.instance_id
-           WHERE s.id = $1 AND s.instance_id = $2 AND i.aid = $3"#,
+           WHERE s.id = $1 AND s.instance_id = $2 AND i.tenant_id = $3"#,
     )
     .bind(step_id)
     .bind(id)
@@ -592,7 +592,7 @@ pub async fn n8n_run_outcome(
         })?;
 
     let workflow: Option<(Uuid, String, Uuid)> =
-        sqlx::query_as("SELECT id, name, aid FROM workflows WHERE id = $1")
+        sqlx::query_as("SELECT id, name, tenant_id FROM workflows WHERE id = $1")
             .bind(wf_id)
             .fetch_optional(&state.db)
             .await?;
@@ -652,7 +652,7 @@ pub async fn n8n_run_outcome(
 
     sqlx::query(
         r#"INSERT INTO workflow_instances
-             (id, workflow_id, client_id, aid, name, status, current_step_order,
+             (id, workflow_id, client_id, tenant_id, name, status, current_step_order,
               started_at, completed_at, result, error_text, n8n_execution_id, context)
            VALUES ($1, $2, $3, $4, $5, 'failed', 0, NOW(), NOW(), $6::jsonb, $7, $8, $9::jsonb)"#,
     )
@@ -782,7 +782,7 @@ pub async fn n8n_ai_action(
     // The workflow must be the caller's own and live: the account comes from the bearer, never the
     // body.
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT id FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(workflow_id)
     .bind(aid)
@@ -948,7 +948,7 @@ pub async fn export_instances(
         "SELECT i.name, w.name, i.status, i.started_at, i.completed_at, i.error_text \
            FROM workflow_instances i \
            LEFT JOIN workflows w ON w.id = i.workflow_id \
-          WHERE i.aid = $1 \
+          WHERE i.tenant_id = $1 \
           ORDER BY i.created_at DESC",
     )
     .bind(aid)

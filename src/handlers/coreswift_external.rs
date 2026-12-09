@@ -890,7 +890,7 @@ async fn enqueue_push(
     // re-enqueue of the same failure can never mint two deliveries (the UNIQUE column enforces it).
     let event_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO coreswift_push_queue (aid, event_id, payload, last_error, next_retry_at, lead_id) \
+        "INSERT INTO coreswift_push_queue (tenant_id, event_id, payload, last_error, next_retry_at, lead_id) \
          VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5), $6)",
     )
     .bind(aid)
@@ -1126,7 +1126,7 @@ async fn sweep_pushes_once(state: &AppState) -> Result<usize, sqlx::Error> {
     while handled < PUSH_SWEEP_BATCH {
         let mut tx = state.db.begin().await?;
         let claimed: Option<(Uuid, Uuid, Value, i32, i32, Option<Uuid>)> = sqlx::query_as(
-            "SELECT id, aid, payload, attempt, max_attempts, lead_id FROM coreswift_push_queue \
+            "SELECT id, tenant_id, payload, attempt, max_attempts, lead_id FROM coreswift_push_queue \
              WHERE status = 'pending' AND attempt < max_attempts \
                AND (next_retry_at IS NULL OR next_retry_at <= now()) \
              ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED",

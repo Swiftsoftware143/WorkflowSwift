@@ -60,7 +60,7 @@ const COLLECTIONS: &[(&str, &str)] = &[
                     ap.status, ap.started_at, ap.expires_at, ap.is_active, ap.created_at
                FROM account_plans ap
                LEFT JOIN plan_tiers pt ON pt.id = ap.plan_id
-              WHERE ap.aid = $1) x",
+              WHERE ap.tenant_id = $1) x",
     ),
     (
         "workspaces",
@@ -73,65 +73,65 @@ const COLLECTIONS: &[(&str, &str)] = &[
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, email, name, role, is_active, last_login_at, created_at, updated_at,
                     closed_at
-               FROM users WHERE aid = $1) x",
+               FROM users WHERE tenant_id = $1) x",
     ),
     (
         "workflows",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, name, description, category, tags, is_active, trigger_type, created_at,
                     updated_at
-               FROM workflows WHERE aid = $1) x",
+               FROM workflows WHERE tenant_id = $1) x",
     ),
     (
         "leads",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, name, email, phone, company, status, source, notes, created_at, updated_at
-               FROM leads WHERE aid = $1) x",
+               FROM leads WHERE tenant_id = $1) x",
     ),
     (
         "clients",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, name, email, phone, website, industry, notes, is_active, created_at,
                     updated_at
-               FROM clients WHERE aid = $1) x",
+               FROM clients WHERE tenant_id = $1) x",
     ),
     (
         "tags",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
-             SELECT id, name, color, is_active, created_at FROM tags WHERE aid = $1) x",
+             SELECT id, name, color, is_active, created_at FROM tags WHERE tenant_id = $1) x",
     ),
     (
         "automations",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, name, description, trigger_type, trigger_config, action_type,
                     action_config, is_active, created_at
-               FROM automations WHERE aid = $1) x",
+               FROM automations WHERE tenant_id = $1) x",
     ),
     (
         "invoices",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, amount, status, due_date, paid_at, is_active, created_at
-               FROM invoices WHERE aid = $1) x",
+               FROM invoices WHERE tenant_id = $1) x",
     ),
     (
         "brand_monitors",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, brand_name, keywords, platforms, is_active, created_at, updated_at,
                     last_scanned_at
-               FROM brand_monitors WHERE aid = $1) x",
+               FROM brand_monitors WHERE tenant_id = $1) x",
     ),
     (
         "prospecting_leads",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, business_name, website, industry, location, estimated_size, contact_email,
                     contact_phone, enriched, created_at
-               FROM prospecting_leads WHERE aid = $1) x",
+               FROM prospecting_leads WHERE tenant_id = $1) x",
     ),
     (
         "api_keys",
         "SELECT coalesce(json_agg(x), '[]'::json)::text FROM (
              SELECT id, name, prefix, permissions, last_used_at, expires_at, is_active, created_at
-               FROM api_keys WHERE aid = $1) x",
+               FROM api_keys WHERE tenant_id = $1) x",
     ),
 ];
 

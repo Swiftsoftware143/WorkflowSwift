@@ -1186,10 +1186,10 @@ pub async fn admin_list_accounts(
                       -- row here reads the SAME `SUM(amount)` over `credit_transactions` the run
                       -- gate enforces, so the figure on the panel is the figure the app spends.
                       (SELECT COALESCE(SUM(ct.amount), 0)
-                         FROM credit_transactions ct WHERE ct.aid = a.id) AS credits_balance,
+                         FROM credit_transactions ct WHERE ct.tenant_id = a.id) AS credits_balance,
                       COALESCE(
                           (SELECT ap.plan_id FROM account_plans ap
-                            WHERE ap.aid = a.id AND ap.status = 'active'
+                            WHERE ap.tenant_id = a.id AND ap.status = 'active'
                             ORDER BY ap.started_at DESC LIMIT 1),
                           a.plan_id,
                           (SELECT pt.id FROM plan_tiers pt WHERE pt.is_active = true
@@ -1209,7 +1209,7 @@ pub async fn admin_list_accounts(
                       -- arms are exactly the ones `resolve_plan_id` prefers, computed in SQL so the
                       -- list costs one query rather than one per row.
                       (EXISTS (SELECT 1 FROM account_plans apx
-                                WHERE apx.aid = a.id AND apx.status = 'active')
+                                WHERE apx.tenant_id = a.id AND apx.status = 'active')
                        OR a.plan_id IS NOT NULL) AS plan_assigned,
                       -- IS THIS ROW ONE OF THE OPERATOR'S OWN COMPANIES? (2026-11-21) Same pair the
                       -- Portfolio screen opens by: the account IS the company (id equal), or it is
@@ -1231,7 +1231,7 @@ pub async fn admin_list_accounts(
            SELECT r.id, r.name, r.account_slug, r.is_active, r.retention_days,
                   r.retention_purge_at, r.created_at, r.probe_harness, r.credits_balance,
                   p.name as plan_name, p.slug as plan_slug, r.plan_assigned, r.is_portfolio,
-                  (SELECT u.email FROM users u WHERE u.aid = r.id
+                  (SELECT u.email FROM users u WHERE u.tenant_id = r.id
                    ORDER BY CASE WHEN u.role IN ('owner','company_admin','admin','super_admin')
                                  THEN 0 ELSE 1 END,
                             u.created_at ASC
@@ -1243,13 +1243,13 @@ pub async fn admin_list_accounts(
                   -- from an Email Log refusal or from the customer saying they cannot sign in.
                   -- The SAME owner ordering as `owner_email` above, so the badge and the address
                   -- describe one person. NULL/absent user => false (nothing to deliver).
-                  COALESCE((SELECT u.password_undelivered FROM users u WHERE u.aid = r.id
+                  COALESCE((SELECT u.password_undelivered FROM users u WHERE u.tenant_id = r.id
                    ORDER BY CASE WHEN u.role IN ('owner','company_admin','admin','super_admin')
                                  THEN 0 ELSE 1 END,
                             u.created_at ASC
                    LIMIT 1), false) AS owner_credentials_undelivered,
-                  (SELECT COUNT(*) FROM users lc WHERE lc.aid = r.id) AS user_count,
-                  (SELECT MAX(lu.last_login_at) FROM users lu WHERE lu.aid = r.id) AS last_sign_in
+                  (SELECT COUNT(*) FROM users lc WHERE lc.tenant_id = r.id) AS user_count,
+                  (SELECT MAX(lu.last_login_at) FROM users lu WHERE lu.tenant_id = r.id) AS last_sign_in
            FROM resolved r
            LEFT JOIN plan_tiers p ON p.id = r.plan_id
            ORDER BY r.created_at DESC"#,
@@ -1401,7 +1401,7 @@ pub async fn admin_resend_credentials(
     let row = sqlx::query(
         r#"SELECT u.id, u.email, COALESCE(NULLIF(u.name, ''), u.email) AS name
              FROM users u
-            WHERE u.aid = $1
+            WHERE u.tenant_id = $1
             ORDER BY CASE WHEN u.role IN ('owner','company_admin','admin','super_admin')
                           THEN 0 ELSE 1 END,
                      u.created_at ASC
@@ -1503,7 +1503,7 @@ pub async fn admin_create_account_owner(
 
     // A workspace that already has a person in it is NOT this route's job: minting a second owner
     // behind the operator's back would make "who owns this" ambiguous.
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE aid = $1")
+    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE tenant_id = $1")
         .bind(id)
         .fetch_one(&state.db)
         .await?;
@@ -1560,7 +1560,7 @@ pub async fn admin_create_account_owner(
     // it was rather than half-repaired.
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        r#"INSERT INTO users (id, aid, email, password_hash, name, role, is_active, created_at, updated_at)
+        r#"INSERT INTO users (id, tenant_id, email, password_hash, name, role, is_active, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, 'user', true, NOW(), NOW())"#,
     )
     .bind(user_id)
@@ -1708,7 +1708,7 @@ pub async fn admin_delete_account(
             ))
         })?;
 
-    sqlx::query("DELETE FROM n8n_account_config WHERE aid = $1")
+    sqlx::query("DELETE FROM n8n_account_config WHERE tenant_id = $1")
         .bind(id)
         .execute(&state.db)
         .await
@@ -1937,7 +1937,7 @@ pub async fn admin_bulk_delete_accounts(
             continue;
         }
 
-        sqlx::query("DELETE FROM n8n_account_config WHERE aid = $1")
+        sqlx::query("DELETE FROM n8n_account_config WHERE tenant_id = $1")
             .bind(id)
             .execute(&state.db)
             .await
@@ -2082,7 +2082,7 @@ pub async fn admin_adjust_credits(
             .unwrap_or_default();
 
     let before: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -2102,7 +2102,7 @@ pub async fn admin_adjust_credits(
         format!("Admin adjustment by {admin_email}: {note}")
     };
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, $3, 'admin_adjust', $4)"#,
     )
     .bind(tx_id)
@@ -2189,7 +2189,7 @@ pub async fn admin_assign_plan(
     // by convention.
     sqlx::query(
         "UPDATE account_plans SET status = 'superseded', is_active = false, expires_at = NOW() \
-         WHERE aid = $1 AND status = 'active'",
+         WHERE tenant_id = $1 AND status = 'active'",
     )
     .bind(id)
     .execute(&mut *tx)
@@ -2201,7 +2201,7 @@ pub async fn admin_assign_plan(
     // need the predicate repeated in the conflict target, which is why this stays a plain INSERT
     // inside a superseding transaction.)
     sqlx::query(
-        "INSERT INTO account_plans (aid, plan_id, status, started_at) \
+        "INSERT INTO account_plans (tenant_id, plan_id, status, started_at) \
          VALUES ($1, $2, 'active', NOW())",
     )
     .bind(id)
@@ -2268,11 +2268,11 @@ pub async fn admin_usage_dashboard(
 
     let rows = sqlx::query(
         r#"WITH resolved AS (
-               SELECT a.id as aid, a.name as account_name, a.created_at,
+               SELECT a.id as tenant_id, a.name as account_name, a.created_at,
                       COALESCE(a.probe_harness, '') AS probe_harness,
                       COALESCE(
                           (SELECT ap.plan_id FROM account_plans ap
-                            WHERE ap.aid = a.id AND ap.status = 'active'
+                            WHERE ap.tenant_id = a.id AND ap.status = 'active'
                             ORDER BY ap.started_at DESC LIMIT 1),
                           a.plan_id,
                           (SELECT pt.id FROM plan_tiers pt WHERE pt.is_active = true
@@ -2281,29 +2281,29 @@ pub async fn admin_usage_dashboard(
                       ) AS plan_id
                FROM accounts a
            )
-           SELECT r.aid, r.account_name, r.created_at, r.probe_harness,
+           SELECT r.tenant_id, r.account_name, r.created_at, r.probe_harness,
             COALESCE(ct.balance, 0) as credits_balance,
             COALESCE(wf.run_count, 0) as workflows_run,
-            CASE WHEN n8n.aid IS NOT NULL THEN true ELSE false END as n8n_provisioned,
+            CASE WHEN n8n.tenant_id IS NOT NULL THEN true ELSE false END as n8n_provisioned,
             p.name as plan_name,
             p.slug as plan_slug,
-            (SELECT u.email FROM users u WHERE u.aid = r.aid
+            (SELECT u.email FROM users u WHERE u.tenant_id = r.tenant_id
              ORDER BY CASE WHEN u.role IN ('owner','company_admin','admin','super_admin')
                            THEN 0 ELSE 1 END,
                       u.created_at ASC
              LIMIT 1) AS owner_email
            FROM resolved r
            LEFT JOIN (
-               SELECT aid, SUM(amount) as balance
+               SELECT tenant_id, SUM(amount) as balance
                FROM credit_transactions
-               GROUP BY aid
-           ) ct ON ct.aid = r.aid
+               GROUP BY tenant_id
+           ) ct ON ct.tenant_id = r.tenant_id
            LEFT JOIN (
-               SELECT aid, COUNT(*) as run_count
+               SELECT tenant_id, COUNT(*) as run_count
                FROM workflow_instances
-               GROUP BY aid
-           ) wf ON wf.aid = r.aid
-           LEFT JOIN n8n_account_config n8n ON n8n.aid = r.aid
+               GROUP BY tenant_id
+           ) wf ON wf.tenant_id = r.tenant_id
+           LEFT JOIN n8n_account_config n8n ON n8n.tenant_id = r.tenant_id
            LEFT JOIN plan_tiers p ON p.id = r.plan_id
            ORDER BY r.created_at DESC"#,
     )
@@ -2313,7 +2313,7 @@ pub async fn admin_usage_dashboard(
     let mut result = Vec::new();
     let mut hidden = 0usize;
     for row in &rows {
-        let aid: Uuid = row.try_get("aid")?;
+        let aid: Uuid = row.try_get("tenant_id")?;
         let account_name: Option<String> = row.try_get("account_name").ok();
         // The account's OWNER address — the same arm `/admin/accounts` judges, and the reason a
         // row can be fleet machinery even though no harness ever tagged it (the two tenancy
@@ -2548,7 +2548,7 @@ pub async fn admin_create_account(
     // specification"). account_id here is a brand-new Uuid, so there is nothing to conflict
     // with; this mirrors what `register` already does (auth/handlers.rs).
     sqlx::query(
-        r#"INSERT INTO account_plans (aid, plan_id, status, started_at)
+        r#"INSERT INTO account_plans (tenant_id, plan_id, status, started_at)
            VALUES ($1, $2, 'active', NOW())"#,
     )
     .bind(account_id)
@@ -2576,8 +2576,8 @@ pub async fn admin_create_account(
             // industry the account deactivated is not silently re-activated — without the
             // check-then-insert race the deleted COUNT query carried.
             sqlx::query(
-                r#"INSERT INTO account_industries (aid, industry_slug) VALUES ($1, $2)
-                   ON CONFLICT (aid, industry_slug) DO NOTHING"#,
+                r#"INSERT INTO account_industries (tenant_id, industry_slug) VALUES ($1, $2)
+                   ON CONFLICT (tenant_id, industry_slug) DO NOTHING"#,
             )
             .bind(account_id)
             .bind(&industry_slug)
@@ -2595,7 +2595,7 @@ pub async fn admin_create_account(
     let now = chrono::Utc::now();
 
     sqlx::query(
-        r#"INSERT INTO users (id, aid, email, password_hash, name, role, is_active, created_at, updated_at)
+        r#"INSERT INTO users (id, tenant_id, email, password_hash, name, role, is_active, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, 'user', true, $6, $6)"#,
     )
     .bind(user_id)
@@ -2863,7 +2863,7 @@ pub async fn admin_create_email_template(
     // super-admin-gated family is now the app's ONLY email-template create path.
     let aid = None::<Uuid>;
     sqlx::query(
-        r#"INSERT INTO email_templates (id, aid, name, subject, body, html_body, template_type, is_html, is_default)
+        r#"INSERT INTO email_templates (id, tenant_id, name, subject, body, html_body, template_type, is_html, is_default)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"#,
     )
     .bind(template_id)
@@ -3013,7 +3013,7 @@ pub async fn admin_impersonate(
 
     // Find a user in this tenant
     let user: Option<(String, String)> =
-        sqlx::query_as("SELECT id::text, name FROM users WHERE aid = $1 LIMIT 1")
+        sqlx::query_as("SELECT id::text, name FROM users WHERE tenant_id = $1 LIMIT 1")
             .bind(tid)
             .fetch_optional(&state.db)
             .await?;

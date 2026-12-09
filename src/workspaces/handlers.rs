@@ -132,7 +132,7 @@ pub async fn create_workspace(
         "SELECT NULLIF(t.features->>'max_workspaces','')::bigint
            FROM account_plans ap
            JOIN plan_tiers t ON t.id = ap.plan_id
-          WHERE ap.aid = $1 AND ap.status = 'active' AND t.is_active
+          WHERE ap.tenant_id = $1 AND ap.status = 'active' AND t.is_active
           ORDER BY t.sort_order DESC
           LIMIT 1",
     )

@@ -290,7 +290,7 @@ pub async fn get_plan_capabilities(
 
     // Get current usage count
     let current_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM account_industries WHERE aid = $1 AND is_active = true",
+        "SELECT COUNT(*) FROM account_industries WHERE tenant_id = $1 AND is_active = true",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -340,7 +340,7 @@ fn parse_plan_price(price: &Option<String>) -> f64 {
 /// so it can never see the result of its own write and report a no-op.
 pub(crate) async fn assigned_plan_id(db: &sqlx::PgPool, aid: Uuid) -> Option<Uuid> {
     let from_subscription: Option<Option<Uuid>> = sqlx::query_scalar(
-        "SELECT plan_id FROM account_plans WHERE aid = $1 AND status = 'active' \
+        "SELECT plan_id FROM account_plans WHERE tenant_id = $1 AND status = 'active' \
          ORDER BY started_at DESC LIMIT 1",
     )
     .bind(aid)
@@ -402,7 +402,7 @@ pub(crate) async fn notify_plan_change(
     // active user), so one workspace never has two contradictory "who we email" answers.
     let who: Option<(String, String)> = sqlx::query_as(
         "SELECT email, COALESCE(NULLIF(name, ''), 'there') FROM users \
-          WHERE aid = $1 AND email <> '' AND is_active \
+          WHERE tenant_id = $1 AND email <> '' AND is_active \
           ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, \
                    created_at ASC LIMIT 1",
     )
@@ -494,7 +494,7 @@ pub(crate) async fn attribute_plan_upgrade(state: &AppState, aid: Uuid, plan_id:
         return;
     }
     let email: Option<String> =
-        sqlx::query_scalar("SELECT email FROM users WHERE aid = $1 LIMIT 1")
+        sqlx::query_scalar("SELECT email FROM users WHERE tenant_id = $1 LIMIT 1")
             .bind(aid)
             .fetch_optional(&state.db)
             .await

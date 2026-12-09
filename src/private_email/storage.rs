@@ -140,7 +140,7 @@ pub async fn quota_bytes(db: &PgPool, tenant_id: Uuid) -> i64 {
     let stated: Option<i32> = sqlx::query_scalar(
         "SELECT (t.features->>'max_email_storage_mb')::int
            FROM account_plans ap JOIN plan_tiers t ON t.id = ap.plan_id
-          WHERE ap.aid = $1 AND ap.status = 'active' AND t.is_active
+          WHERE ap.tenant_id = $1 AND ap.status = 'active' AND t.is_active
           ORDER BY t.sort_order DESC LIMIT 1",
     )
     .bind(tenant_id)
@@ -167,11 +167,11 @@ pub async fn usage(db: &PgPool, tenant_id: Uuid) -> Usage {
 
     let file_bytes: i64 = sqlx::query_scalar(
         r#"
-        SELECT COALESCE((SELECT SUM(octet_length(bytes)) FROM account_logos WHERE account_id = $1), 0)::int8
+        SELECT COALESCE((SELECT SUM(octet_length(bytes)) FROM account_logos WHERE tenant_id = $1), 0)::int8
              + COALESCE((SELECT SUM(octet_length(a.bytes))
                            FROM user_avatars a
                            JOIN users u ON u.id = a.user_id
-                          WHERE u.aid = $1), 0)::int8
+                          WHERE u.tenant_id = $1), 0)::int8
         "#,
     )
     .bind(tenant_id)
@@ -356,7 +356,7 @@ async fn owner_recipient(db: &PgPool, tenant_id: Uuid) -> Option<(String, String
         r#"
         SELECT email, name
           FROM users
-         WHERE aid = $1 AND is_active = true
+         WHERE tenant_id = $1 AND is_active = true
          ORDER BY (role::text = 'owner') DESC, created_at ASC
          LIMIT 1
         "#,

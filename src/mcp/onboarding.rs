@@ -157,7 +157,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let questions = qs.get("questions").cloned().unwrap_or_else(|| json!([]));
 
                 let ans_rows: Vec<(String, Value)> = sqlx::query_as(
-                    "SELECT question_key, value FROM onboarding_answers WHERE aid = $1",
+                    "SELECT question_key, value FROM onboarding_answers WHERE tenant_id = $1",
                 )
                 .bind(aid)
                 .fetch_all(&pool)

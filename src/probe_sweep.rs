@@ -78,7 +78,7 @@ pub async fn sweep_once(pool: &PgPool) -> Result<usize, sqlx::Error> {
     let candidates: Vec<(uuid::Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
         r#"
         SELECT c.id, c.name, c.probe_harness,
-               (SELECT u.email FROM users u WHERE u.aid = c.id
+               (SELECT u.email FROM users u WHERE u.tenant_id = c.id
                  ORDER BY CASE WHEN u.role IN ('owner','company_admin','super_admin') THEN 0 ELSE 1 END,
                           u.created_at ASC
                  LIMIT 1) AS owner_email
@@ -88,13 +88,13 @@ pub async fn sweep_once(pool: &PgPool) -> Result<usize, sqlx::Error> {
            -- so a company mirrored tomorrow cannot be retired by the janitor.
            AND NOT EXISTS (
                  SELECT 1 FROM portfolio_companies pc
-                  WHERE pc.aid = c.id
+                  WHERE pc.tenant_id = c.id
                      OR lower(pc.name) = lower(c.name))
            -- never the fleet's own provider identity, and never a fleet-owned REAL domain: those can
            -- be a human's workspace (residue policy, FINDING 2).
            AND NOT EXISTS (
                  SELECT 1 FROM users u
-                  WHERE u.aid = c.id
+                  WHERE u.tenant_id = c.id
                     AND (lower(u.email) LIKE 'swiftsoftware143%'
                       OR lower(u.email) LIKE 'certifiedtb143%'
                       OR lower(u.email) LIKE '%@swiftsoftware.com'

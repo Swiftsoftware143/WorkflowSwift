@@ -20,7 +20,7 @@ pub async fn list_automations(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let automations = sqlx::query_as::<_, Automation>(
-        "SELECT * FROM automations WHERE aid = $1 ORDER BY name ASC",
+        "SELECT * FROM automations WHERE tenant_id = $1 ORDER BY name ASC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -66,7 +66,7 @@ pub async fn create_automation(
     }
 
     let automation = sqlx::query_as::<_, Automation>(
-        r#"INSERT INTO automations (id, aid, name, description, trigger_type, trigger_config, action_type, action_config)
+        r#"INSERT INTO automations (id, tenant_id, name, description, trigger_type, trigger_config, action_type, action_config)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING *"#,
     )
@@ -106,7 +106,7 @@ pub(crate) async fn run_automation_as(
     trigger_data: serde_json::Value,
 ) -> Result<serde_json::Value, AppError> {
     let owned: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM automations WHERE id = $1 AND aid = $2")
+        sqlx::query_scalar("SELECT id FROM automations WHERE id = $1 AND tenant_id = $2")
             .bind(id)
             .bind(aid)
             .fetch_optional(&state.db)

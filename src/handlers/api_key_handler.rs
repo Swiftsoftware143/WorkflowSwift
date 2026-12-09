@@ -24,11 +24,12 @@ pub async fn create_api_key(
     // killing — the account's working one. The DB partial unique index that used to enforce ONE
     // active key per account is dropped by 135; the cap now lives HERE, in code. Count live rows
     // (`is_active = true`) and refuse at 10, mirroring CoreSwift's sentence.
-    let active_keys: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM api_keys WHERE aid = $1 AND is_active = true")
-            .bind(aid)
-            .fetch_one(&state.db)
-            .await?;
+    let active_keys: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM api_keys WHERE tenant_id = $1 AND is_active = true",
+    )
+    .bind(aid)
+    .fetch_one(&state.db)
+    .await?;
     if active_keys >= 10 {
         return Err(AppError::Conflict(
             "This account already has 10 active API keys. Revoke one before minting another."
@@ -76,7 +77,7 @@ pub async fn list_api_keys(
     let rows = sqlx::query(
         r#"SELECT id::text, name, prefix, target_url, is_active, last_used_at::text, created_at::text,
                   (key_encrypted IS NOT NULL) AS revealable
-           FROM api_keys WHERE aid = $1 ORDER BY created_at DESC"#,
+           FROM api_keys WHERE tenant_id = $1 ORDER BY created_at DESC"#,
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -119,7 +120,7 @@ pub async fn delete_api_key(
     // failure rolls the revocation back (a revoke that cannot be recorded is not performed).
     let mut tx = state.db.begin().await?;
     let prefix: Option<String> = sqlx::query_scalar(
-        "SELECT prefix FROM api_keys WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT prefix FROM api_keys WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(key_id)
     .bind(aid)
@@ -129,7 +130,7 @@ pub async fn delete_api_key(
 
     sqlx::query(
         "UPDATE api_keys SET is_active = false, updated_at = NOW() \
-         WHERE id = $1 AND aid = $2 AND is_active = true",
+         WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(key_id)
     .bind(aid)
@@ -180,7 +181,7 @@ pub async fn update_api_key(
     // Lock and read the current state scoped by account, so the transition decision and the audit
     // prefix are correct even under a concurrent write to the same row.
     let (was_active, prefix): (bool, String) = sqlx::query_as(
-        "SELECT is_active, prefix FROM api_keys WHERE id = $1 AND aid = $2 FOR UPDATE",
+        "SELECT is_active, prefix FROM api_keys WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
     )
     .bind(key_id)
     .bind(aid)
@@ -201,7 +202,7 @@ pub async fn update_api_key(
     // index raise 23505 → 500. The index stays as the backstop; the UPDATE maps 23505 the same way.
     if transition == Some("activated") {
         let other_active: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM api_keys WHERE aid = $1 AND is_active = true AND id <> $2)",
+            "SELECT EXISTS(SELECT 1 FROM api_keys WHERE tenant_id = $1 AND is_active = true AND id <> $2)",
         )
         .bind(aid)
         .bind(key_id)
@@ -217,7 +218,7 @@ pub async fn update_api_key(
     sqlx::query(
         r#"UPDATE api_keys SET name = COALESCE($1, name), target_url = COALESCE($2, target_url),
               is_active = COALESCE($3, is_active), updated_at = NOW()
-           WHERE id = $4 AND aid = $5"#,
+           WHERE id = $4 AND tenant_id = $5"#,
     )
     .bind(name)
     .bind(target_url)
@@ -307,7 +308,7 @@ pub async fn mint_api_key_on(
 
     let id = Uuid::new_v4();
     sqlx::query(
-        r#"INSERT INTO api_keys (id, aid, user_id, name, key_hash, prefix, target_url, key_encrypted)
+        r#"INSERT INTO api_keys (id, tenant_id, user_id, name, key_hash, prefix, target_url, key_encrypted)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"#,
     )
     .bind(id)
@@ -405,7 +406,7 @@ pub async fn reveal_api_key(
     // Scoped by user AND account: this route can never reveal another tenant's key.
     let row = sqlx::query(
         "SELECT prefix, key_encrypted FROM api_keys
-         WHERE id = $1 AND user_id = $2 AND aid = $3 AND is_active = true",
+         WHERE id = $1 AND user_id = $2 AND tenant_id = $3 AND is_active = true",
     )
     .bind(id)
     .bind(user_id)
@@ -440,7 +441,7 @@ pub async fn reveal_api_key(
 
     // Audit: the FACT of the reveal and which key, never the secret.
     if let Err(e) = sqlx::query(
-        "INSERT INTO api_key_reveals (id, key_id, aid, user_id, key_prefix)
+        "INSERT INTO api_key_reveals (id, key_id, tenant_id, user_id, key_prefix)
          VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(Uuid::new_v4())
@@ -475,7 +476,7 @@ pub async fn regenerate_api_key(
 
     let row = sqlx::query(
         "SELECT name, target_url, prefix FROM api_keys
-         WHERE id = $1 AND user_id = $2 AND aid = $3 AND is_active = true",
+         WHERE id = $1 AND user_id = $2 AND tenant_id = $3 AND is_active = true",
     )
     .bind(id)
     .bind(user_id)
@@ -501,7 +502,7 @@ pub async fn regenerate_api_key(
     //    the ordinary 409 instead of the mint colliding — the same shape FunnelSwift already ships.
     let retired = sqlx::query(
         "UPDATE api_keys SET is_active = false, updated_at = NOW() \
-         WHERE id = $1 AND user_id = $2 AND aid = $3 AND is_active = true",
+         WHERE id = $1 AND user_id = $2 AND tenant_id = $3 AND is_active = true",
     )
     .bind(id)
     .bind(user_id)
@@ -584,7 +585,7 @@ pub async fn backfill_programmatic_keys(db: &sqlx::PgPool) -> Result<usize, AppE
     }
 
     let users: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT u.id, u.aid FROM users u
+        "SELECT u.id, u.tenant_id FROM users u
          WHERE u.is_active = true
            AND NOT EXISTS (
                 SELECT 1 FROM api_keys k WHERE k.user_id = u.id AND k.is_active = true

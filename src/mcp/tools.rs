@@ -186,7 +186,7 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by w.sort_order nulls last, w.name), '[]'::json) as items \
                        from ( \
                          select * from workflows \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::boolean is not true or coalesce(is_active, true)) \
                           order by sort_order nulls last, name \
                           limit $1 \
@@ -238,14 +238,14 @@ pub fn registry(pool: PgPool) -> Registry {
                               'integration_target', ( \
                                 select t.name from integration_targets t \
                                  where t.id = s.integration_target_id \
-                                   and t.aid::text = any($2::text[]) \
+                                   and t.tenant_id::text = any($2::text[]) \
                               ) \
                             ) order by s.sort_order nulls last, s.name), '[]'::json) \
                           from workflow_steps s where s.workflow_id = w.id \
                         ) \
                      ) \
                      from workflows w \
-                     where w.id = $1 and w.aid::text = any($2::text[])",
+                     where w.id = $1 and w.tenant_id::text = any($2::text[])",
                 )
                 .bind(id)
                 .bind(scope_ids(&ctx))
@@ -303,14 +303,14 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by r.started_at desc nulls last, r.created_at desc), '[]'::json) as items \
                        from ( \
                          select * from workflow_instances \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::text is null or status = $3) \
                             and ($4::uuid is null or workflow_id = $4) \
                           order by started_at desc nulls last, created_at desc \
                           limit $1 \
                        ) r \
-                       left join workflows wf on wf.id = r.workflow_id and wf.aid::text = any($2::text[]) \
-                       left join clients c on c.id = r.client_id and c.aid::text = any($2::text[]) \
+                       left join workflows wf on wf.id = r.workflow_id and wf.tenant_id::text = any($2::text[]) \
+                       left join clients c on c.id = r.client_id and c.tenant_id::text = any($2::text[]) \
                      ) a",
                 )
                 .bind(limit)
@@ -366,9 +366,9 @@ pub fn registry(pool: PgPool) -> Registry {
                         ) \
                      ) \
                      from workflow_instances r \
-                     left join workflows wf on wf.id = r.workflow_id and wf.aid::text = any($2::text[]) \
-                     left join clients c on c.id = r.client_id and c.aid::text = any($2::text[]) \
-                     where r.id = $1 and r.aid::text = any($2::text[])",
+                     left join workflows wf on wf.id = r.workflow_id and wf.tenant_id::text = any($2::text[]) \
+                     left join clients c on c.id = r.client_id and c.tenant_id::text = any($2::text[]) \
+                     where r.id = $1 and r.tenant_id::text = any($2::text[])",
                 )
                 .bind(id)
                 .bind(scope_ids(&ctx))
@@ -406,7 +406,7 @@ pub fn registry(pool: PgPool) -> Registry {
                           from ( \
                             select coalesce(status, 'unknown') as status, count(*) as n \
                             from workflow_trigger_queue \
-                             where aid::text = any($2::text[]) \
+                             where tenant_id::text = any($2::text[]) \
                              group by 1 \
                           ) s \
                         ) \
@@ -419,10 +419,10 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by q.created_at desc), '[]'::json) as items \
                        from ( \
                          select * from workflow_trigger_queue \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                           order by created_at desc limit $1 \
                        ) q \
-                       left join workflows wf on wf.id = q.workflow_id and wf.aid::text = any($2::text[]) \
+                       left join workflows wf on wf.id = q.workflow_id and wf.tenant_id::text = any($2::text[]) \
                      ) a",
                 )
                 .bind(limit)
@@ -441,7 +441,7 @@ pub fn registry(pool: PgPool) -> Registry {
         ToolSpec::read(
             "workflowswift_list_templates",
             "List the workflow templates this account can start from: the platform catalogue \
-             (`workflow_templates.aid` NULL, shared, holds no customer data) plus any template the \
+             (`workflow_templates.tenant_id` NULL, shared, holds no customer data) plus any template the \
              account itself owns. Returns { count, items: [{ id, name, description (400-char \
              excerpt), category, is_public, icon, step_count }] }. Read-only.",
         )
@@ -461,11 +461,11 @@ pub fn registry(pool: PgPool) -> Registry {
                            'icon', t.icon, \
                            'step_count', (select count(*) from workflow_template_steps ts \
                                            where ts.template_id = t.id), \
-                           'owned', (t.aid is not null) \
+                           'owned', (t.tenant_id is not null) \
                          ) order by t.name), '[]'::json) as items \
                        from ( \
                          select * from workflow_templates \
-                          where (aid is null or aid::text = any($2::text[])) \
+                          where (tenant_id is null or tenant_id::text = any($2::text[])) \
                             and coalesce(is_active, true) \
                           order by name limit $1 \
                        ) t \
@@ -521,7 +521,7 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by d.sort_order nulls last, d.name), '[]'::json) as items \
                        from ( \
                          select * from dashboards \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                           order by sort_order nulls last, name limit $1 \
                        ) d \
                      ) a",
@@ -571,7 +571,7 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by c.name), '[]'::json) as items \
                        from ( \
                          select * from clients \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::boolean is not true or coalesce(is_active, true)) \
                           order by name limit $1 \
                        ) c \
@@ -617,13 +617,13 @@ pub fn registry(pool: PgPool) -> Registry {
                           from integration_destinations d where coalesce(d.is_active, true) \
                         ), \
                         'targets_count', (select count(*) from integration_targets \
-                                           where aid::text = any($1::text[])), \
+                                           where tenant_id::text = any($1::text[])), \
                         'targets', ( \
                           select coalesce(json_agg(json_build_object( \
                               'name', t.name, 'provider', t.provider, \
                               'is_active', coalesce(t.is_active, true) \
                             ) order by t.name), '[]'::json) \
-                          from integration_targets t where t.aid::text = any($1::text[]) \
+                          from integration_targets t where t.tenant_id::text = any($1::text[]) \
                         ) \
                      )",
                 )
@@ -662,7 +662,7 @@ pub fn registry(pool: PgPool) -> Registry {
                          ) order by v.created_at desc), '[]'::json) as items \
                        from ( \
                          select * from invoices \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                           order by created_at desc limit $1 \
                        ) v \
                        left join plan_tiers p on p.id = v.plan_id \
@@ -721,7 +721,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
                     "insert into workflows \
-                       (id, aid, name, description, category, trigger_type, trigger_config, \
+                       (id, tenant_id, name, description, category, trigger_type, trigger_config, \
                         surface_id, lifecycle_summary, tags, portfolio_company_id, sort_order, is_active) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, true) \
                      returning id",
@@ -785,7 +785,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        portfolio_company_id = coalesce($11, portfolio_company_id), \
                        sort_order = coalesce($12, sort_order), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -825,7 +825,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update workflows set is_active = false, updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -846,7 +846,7 @@ pub fn registry(pool: PgPool) -> Registry {
             "workflowswift_create_template",
             "Create ONE workflow template owned by this account. `name` and `category` are required; \
              `description`, `tags` (JSON array), `icon`, `is_public`, `surface_id`, `category_id` \
-             and `sort_order` are optional. Returns { id, count }. The platform catalogue (aid NULL) \
+             and `sort_order` are optional. Returns { id, count }. The platform catalogue (tenant_id NULL) \
              is never written.",
         )
         .min_role(Role::Workspace)
@@ -872,7 +872,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
                     "insert into workflow_templates \
-                       (id, name, description, category, tags, is_public, aid, category_id, \
+                       (id, name, description, category, tags, is_public, tenant_id, category_id, \
                         is_active, icon, surface_id, sort_order) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10, $11) \
                      returning id",
@@ -931,7 +931,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        surface_id = coalesce($9, surface_id), \
                        category_id = coalesce($10, category_id), \
                        sort_order = coalesce($11, sort_order) \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -969,7 +969,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update workflow_templates set is_active = false \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1008,7 +1008,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let name = req_str(&args, "name")?;
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into dashboards (id, aid, name, description, layout, sort_order, is_active) \
+                    "insert into dashboards (id, tenant_id, name, description, layout, sort_order, is_active) \
                      values ($1, $2, $3, $4, $5, $6, true) \
                      returning id",
                 )
@@ -1052,7 +1052,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        layout = coalesce($5, layout), \
                        sort_order = coalesce($6, sort_order), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1085,7 +1085,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update dashboards set is_active = false, updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1129,7 +1129,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
                     "insert into clients \
-                       (id, aid, name, email, phone, website, industry, notes, is_active, \
+                       (id, tenant_id, name, email, phone, website, industry, notes, is_active, \
                         portfolio_company_id, sort_order) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, true, $9, $10) \
                      returning id",
@@ -1186,7 +1186,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        portfolio_company_id = coalesce($9, portfolio_company_id), \
                        sort_order = coalesce($10, sort_order), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1223,7 +1223,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update clients set is_active = false, updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1261,9 +1261,9 @@ pub fn registry(pool: PgPool) -> Registry {
                 let name = req_str(&args, "name")?;
                 let aid = scope_id(&ctx)?;
                 let id: Option<Uuid> = sqlx::query_scalar(
-                    "insert into tags (id, aid, name, color, sort_order, is_active) \
+                    "insert into tags (id, tenant_id, name, color, sort_order, is_active) \
                      values ($1, $2, $3, $4, $5, true) \
-                     on conflict (aid, name) do nothing \
+                     on conflict (tenant_id, name) do nothing \
                      returning id",
                 )
                 .bind(Uuid::new_v4())
@@ -1304,7 +1304,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        name = coalesce($3, name), \
                        color = coalesce($4, color), \
                        sort_order = coalesce($5, sort_order) \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1336,7 +1336,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update tags set is_active = false \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -1382,13 +1382,13 @@ pub fn registry(pool: PgPool) -> Registry {
                            'steps', coalesce(c.definition->'steps', '[]'::jsonb), \
                            'above_plan', coalesce(mt.sort_order, 2147483647) > \
                                (select coalesce(pt.sort_order, 0) from accounts ac \
-                                  left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                  left join account_plans ap on ap.tenant_id = ac.id and ap.status = 'active' \
                                   left join plan_tiers pt on pt.id = ap.plan_id \
                                  where ac.id::text = any($2::text[]) limit 1) \
                          ) order by c.name), '[]'::json) as items \
                        from ( \
                          select * from account_templates \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                           order by name limit $1 \
                        ) c \
                        left join workflow_templates t on t.id = c.source_template_id \
@@ -1425,7 +1425,7 @@ pub fn registry(pool: PgPool) -> Registry {
                                                'name', coalesce(pt.name,'Free'), \
                                                'rank', coalesce(pt.sort_order, 0)) \
                        from accounts ac \
-                       left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                       left join account_plans ap on ap.tenant_id = ac.id and ap.status = 'active' \
                        left join plan_tiers pt on pt.id = ap.plan_id \
                       where ac.id::text = any($1::text[]) \
                       order by pt.sort_order desc nulls last limit 1",
@@ -1447,11 +1447,11 @@ pub fn registry(pool: PgPool) -> Registry {
                        ) order by coalesce(mt.sort_order, 2147483647), t.name), '[]'::json) \
                      from ( \
                        select * from workflow_templates \
-                        where aid is null and is_public = true and coalesce(is_active, true) \
+                        where tenant_id is null and is_public = true and coalesce(is_active, true) \
                         order by name limit $1 \
                      ) t \
                      left join plan_tiers mt on mt.slug = t.min_tier_slug \
-                     left join account_templates c on c.aid::text = any($2::text[]) \
+                     left join account_templates c on c.tenant_id::text = any($2::text[]) \
                           and c.source_template_id = t.id",
                 )
                 .bind(limit)
@@ -1496,13 +1496,13 @@ pub fn registry(pool: PgPool) -> Registry {
                 let gate: Option<(i32, String, Option<String>, String)> = sqlx::query_as(
                     "select coalesce(mt.sort_order, 2147483647), c.name, mt.name, \
                             coalesce((select pt.name from accounts ac \
-                                        left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                        left join account_plans ap on ap.tenant_id = ac.id and ap.status = 'active' \
                                         left join plan_tiers pt on pt.id = ap.plan_id \
                                        where ac.id::text = any($2::text[]) limit 1), 'Free') \
                        from account_templates c \
                        left join workflow_templates t on t.id = c.source_template_id \
                        left join plan_tiers mt on mt.slug = t.min_tier_slug \
-                      where c.id = $1 and c.aid::text = any($2::text[])",
+                      where c.id = $1 and c.tenant_id::text = any($2::text[])",
                 )
                 .bind(id)
                 .bind(&scoped)
@@ -1514,7 +1514,7 @@ pub fn registry(pool: PgPool) -> Registry {
                 };
                 let plan_rank: i32 = sqlx::query_scalar(
                     "select coalesce(max(pt.sort_order), 0) from accounts ac \
-                       left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                       left join account_plans ap on ap.tenant_id = ac.id and ap.status = 'active' \
                        left join plan_tiers pt on pt.id = ap.plan_id \
                       where ac.id::text = any($1::text[])",
                 )
@@ -1541,7 +1541,7 @@ pub fn registry(pool: PgPool) -> Registry {
                        version = c.version + 1, \
                        is_edited = true, \
                        updated_at = now() \
-                     where c.id = $1 and c.aid::text = any($2::text[]) \
+                     where c.id = $1 and c.tenant_id::text = any($2::text[]) \
                        and ($5::jsonb is null or (jsonb_typeof($5::jsonb) = 'array' and jsonb_array_length($5::jsonb) > 0)) \
                      returning c.version",
                 )
@@ -1591,10 +1591,10 @@ pub fn registry(pool: PgPool) -> Registry {
                              from workflow_template_steps s where s.template_id = t.id), '[]'::jsonb)), \
                        version = c.version + 1, is_edited = false, updated_at = now() \
                      from workflow_templates t \
-                     where c.id = $1 and c.aid::text = any($2::text[]) and t.id = c.source_template_id \
+                     where c.id = $1 and c.tenant_id::text = any($2::text[]) and t.id = c.source_template_id \
                        and coalesce((select mt.sort_order from plan_tiers mt where mt.slug = t.min_tier_slug), 2147483647) \
                            <= (select coalesce(max(pt.sort_order), 0) from accounts ac \
-                                 left join account_plans ap on ap.aid = ac.id and ap.status = 'active' \
+                                 left join account_plans ap on ap.tenant_id = ac.id and ap.status = 'active' \
                                  left join plan_tiers pt on pt.id = ap.plan_id \
                                 where ac.id::text = any($2::text[])) \
                      returning c.version",

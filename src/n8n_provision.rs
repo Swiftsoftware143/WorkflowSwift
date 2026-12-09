@@ -16,9 +16,9 @@ pub async fn provision_n8n_for_account(pool: &PgPool, aid: Uuid) {
     // Upsert into n8n_account_config
     let result = sqlx::query(
         r#"
-        INSERT INTO n8n_account_config (id, aid, n8n_url, n8n_api_key, is_active)
+        INSERT INTO n8n_account_config (id, tenant_id, n8n_url, n8n_api_key, is_active)
         VALUES ($1, $2, $3, $4, true)
-        ON CONFLICT (aid) DO UPDATE SET
+        ON CONFLICT (tenant_id) DO UPDATE SET
             n8n_url = EXCLUDED.n8n_url,
             n8n_api_key = EXCLUDED.n8n_api_key,
             is_active = true,

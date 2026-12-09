@@ -72,7 +72,7 @@ const SELECTOR: &str = r#"
                COALESCE(NULLIF(btrim(u.name), ''), ''),
                to_char(u.created_at, 'YYYY-MM-DD')
           FROM users u
-          JOIN accounts a ON a.id = u.aid
+          JOIN accounts a ON a.id = u.tenant_id
          WHERE u.password_undelivered
            AND u.closed_at IS NULL
            AND u.created_at < now() - make_interval(mins => $1::int)

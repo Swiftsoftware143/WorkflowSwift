@@ -42,7 +42,7 @@ pub async fn list_portfolio_companies(
                            (SELECT a.name FROM accounts a
                              WHERE a.account_slug = p.slug LIMIT 1)) AS account_name
              FROM portfolio_companies p
-            WHERE p.aid = $1
+            WHERE p.tenant_id = $1
             ORDER BY p.name"#,
     )
     .bind(aid)
@@ -101,7 +101,7 @@ pub async fn create_portfolio_company(
         .unwrap_or("")
         .to_string();
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO portfolio_companies (id, aid, name, slug, domain, email, description) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+    sqlx::query("INSERT INTO portfolio_companies (id, tenant_id, name, slug, domain, email, description) VALUES ($1, $2, $3, $4, $5, $6, $7)")
         .bind(id)
         .bind(aid)
         .bind(&name)
@@ -129,7 +129,7 @@ pub async fn get_portfolio_company(
     // The console's Portfolio panel shows the company's website/email/description; GET-by-id used
     // to return only id/name/slug, so a client that pre-filled an edit form from this route saw
     // three fields blank that the list route returns.
-    let row = sqlx::query("SELECT id::text, name, slug, email, description, domain, settings::text, created_at::text FROM portfolio_companies WHERE id = $1 AND aid = $2")
+    let row = sqlx::query("SELECT id::text, name, slug, email, description, domain, settings::text, created_at::text FROM portfolio_companies WHERE id = $1 AND tenant_id = $2")
         .bind(company_id).bind(aid)
         .fetch_optional(&state.db).await?
         .ok_or(AppError::NotFound("Company not found".into()))?;
@@ -176,7 +176,7 @@ pub async fn update_portfolio_company(
         "UPDATE portfolio_companies SET name = COALESCE($1, name), slug = COALESCE($2, slug), \
          domain = COALESCE($3, domain), email = COALESCE($4, email), \
          description = COALESCE($5, description), updated_at = NOW() \
-         WHERE id = $6 AND aid = $7",
+         WHERE id = $6 AND tenant_id = $7",
     )
     .bind(&name)
     .bind(&slug)
@@ -222,7 +222,7 @@ pub async fn internal_create_portfolio_company(
                 .and_then(|v| v.as_str())
                 .and_then(|s| Uuid::parse_str(s).ok())
         })
-        .ok_or_else(|| AppError::BadRequest("tenant_id (or aid) required".into()))?;
+        .ok_or_else(|| AppError::BadRequest("tenant_id (or tenant_id) required".into()))?;
 
     let name = body
         .get("name")
@@ -265,7 +265,7 @@ pub async fn internal_create_portfolio_company(
     .await.ok();
 
     sqlx::query(
-        "INSERT INTO portfolio_companies (id, aid, name, slug, email, description, domain) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, domain = EXCLUDED.domain"
+        "INSERT INTO portfolio_companies (id, tenant_id, name, slug, email, description, domain) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, domain = EXCLUDED.domain"
     )
     .bind(id)
     .bind(aid)
@@ -287,7 +287,7 @@ pub async fn delete_portfolio_company(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
     let company_id = Uuid::parse_str(&id).map_err(|_| AppError::BadRequest("Invalid ID".into()))?;
-    let result = sqlx::query("DELETE FROM portfolio_companies WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM portfolio_companies WHERE id = $1 AND tenant_id = $2")
         .bind(company_id)
         .bind(aid)
         .execute(&state.db)

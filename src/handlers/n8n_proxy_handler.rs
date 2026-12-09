@@ -83,11 +83,12 @@ pub async fn trigger_extension_workflow(
         // `is_active`, so an unfiltered lookup let the extension keep firing a deleted workflow's
         // n8n copy. The id branch therefore 404s for it, exactly like `/workflows/{id}/run`
         // (kanban t_217d0e5f).
-        let owner: Option<Uuid> =
-            sqlx::query_scalar("SELECT aid FROM workflows WHERE id = $1 AND is_active = true")
-                .bind(wid)
-                .fetch_optional(&state.db)
-                .await?;
+        let owner: Option<Uuid> = sqlx::query_scalar(
+            "SELECT tenant_id FROM workflows WHERE id = $1 AND is_active = true",
+        )
+        .bind(wid)
+        .fetch_optional(&state.db)
+        .await?;
         match owner {
             Some(other) if other != aid => {
                 return Err(AppError::Forbidden(
@@ -98,11 +99,12 @@ pub async fn trigger_extension_workflow(
             _ => {}
         }
     } else {
-        let owner: Option<Uuid> =
-            sqlx::query_scalar("SELECT aid FROM workflows WHERE lower(name) = lower($1) LIMIT 1")
-                .bind(&workflow_id)
-                .fetch_optional(&state.db)
-                .await?;
+        let owner: Option<Uuid> = sqlx::query_scalar(
+            "SELECT tenant_id FROM workflows WHERE lower(name) = lower($1) LIMIT 1",
+        )
+        .bind(&workflow_id)
+        .fetch_optional(&state.db)
+        .await?;
         if let Some(other) = owner {
             if other != aid {
                 return Err(AppError::Forbidden(
@@ -156,7 +158,7 @@ async fn fire_n8n_webhook(
     // Balance is still read first: it decides whether the tenant may trigger at
     // all. It is a check, not a charge — nothing is written until n8n says yes.
     let balance = sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -242,7 +244,7 @@ async fn fire_n8n_webhook(
 
     // n8n accepted the trigger — charge exactly one credit, now.
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, -1, 'n8n_execution', $3)"#,
     )
     .bind(Uuid::new_v4())
@@ -252,7 +254,7 @@ async fn fire_n8n_webhook(
     .await?;
 
     let new_balance = sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)

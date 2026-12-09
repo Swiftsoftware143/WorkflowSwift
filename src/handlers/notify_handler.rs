@@ -85,7 +85,7 @@ pub async fn notify_dispatch(
 
     // The workflow is the tenant boundary: everything the step may reach is resolved from THIS
     // row's `aid`, never from anything in the request body.
-    let aid: Uuid = sqlx::query_scalar("SELECT aid FROM workflows WHERE id = $1")
+    let aid: Uuid = sqlx::query_scalar("SELECT tenant_id FROM workflows WHERE id = $1")
         .bind(workflow_id)
         .fetch_optional(&state.db)
         .await?
@@ -185,7 +185,7 @@ pub async fn notify_recipients(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
     let rows: Vec<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
         "SELECT id, name, email, phone, role FROM users \
-         WHERE aid = $1 AND is_active = true ORDER BY created_at",
+         WHERE tenant_id = $1 AND is_active = true ORDER BY created_at",
     )
     .bind(aid)
     .fetch_all(&state.db)

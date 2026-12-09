@@ -214,7 +214,7 @@ pub async fn load(pool: &PgPool, account_id: Uuid) -> Option<Branding> {
     // (see [`Branding::without_missing_logo`]).
     let stored: Option<(Option<Value>, bool)> = sqlx::query_as(
         "SELECT (s.settings -> $2),
-                EXISTS (SELECT 1 FROM account_logos l WHERE l.account_id = s.id)
+                EXISTS (SELECT 1 FROM account_logos l WHERE l.tenant_id = s.id)
            FROM accounts s WHERE s.id = $1",
     )
     .bind(account_id)
@@ -241,7 +241,7 @@ pub async fn load(pool: &PgPool, account_id: Uuid) -> Option<Branding> {
 /// URL that renders as a broken image in every mail the account sends.
 pub async fn logo_exists(pool: &PgPool, account_id: Uuid) -> bool {
     sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM account_logos WHERE account_id = $1)",
+        "SELECT EXISTS (SELECT 1 FROM account_logos WHERE tenant_id = $1)",
     )
     .bind(account_id)
     .fetch_one(pool)

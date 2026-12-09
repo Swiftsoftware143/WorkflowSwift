@@ -170,9 +170,9 @@ pub async fn upload_logo(
         crate::image_store::read_request_image(&state, &headers, request).await?;
 
     sqlx::query(
-        "INSERT INTO account_logos (account_id, content_type, bytes, updated_at) \
+        "INSERT INTO account_logos (tenant_id, content_type, bytes, updated_at) \
          VALUES ($1, $2, $3, NOW()) \
-         ON CONFLICT (account_id) DO UPDATE SET content_type = EXCLUDED.content_type, \
+         ON CONFLICT (tenant_id) DO UPDATE SET content_type = EXCLUDED.content_type, \
          bytes = EXCLUDED.bytes, updated_at = NOW()",
     )
     .bind(aid)
@@ -201,7 +201,7 @@ pub async fn delete_logo(
     State(state): State<AppState>,
 ) -> ApiResult<Json<Value>> {
     let aid = account_id(&claims)?;
-    let removed = sqlx::query("DELETE FROM account_logos WHERE account_id = $1")
+    let removed = sqlx::query("DELETE FROM account_logos WHERE tenant_id = $1")
         .bind(aid)
         .execute(&state.db)
         .await?
@@ -346,7 +346,7 @@ pub async fn get_logo(
     // where their logo should be. Same fix, same day, as `auth::handlers::get_avatar`.
     let account_id = Uuid::parse_str(raw_id.trim())
         .map_err(|_| AppError::NotFound("No logo for this account".to_string()))?;
-    let row = sqlx::query("SELECT bytes, content_type FROM account_logos WHERE account_id = $1")
+    let row = sqlx::query("SELECT bytes, content_type FROM account_logos WHERE tenant_id = $1")
         .bind(account_id)
         .fetch_optional(&state.db)
         .await?

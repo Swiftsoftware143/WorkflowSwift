@@ -68,7 +68,7 @@ impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for User {
     fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
             id: row.try_get("id")?,
-            aid: row.try_get("aid")?,
+            aid: row.try_get("tenant_id")?,
             email: row.try_get("email")?,
             password_hash: row.try_get("password_hash")?,
             name: row.try_get("name")?,

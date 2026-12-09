@@ -96,7 +96,7 @@ fn ticket_status_ok(status: Option<&str>) -> Result<(), ToolError> {
 /// defect, not a normal state.
 async fn owner_user_id(state: &AppState, aid: Uuid) -> Result<Uuid, ToolError> {
     let uid: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM users WHERE aid = $1 AND is_active \
+        "SELECT id FROM users WHERE tenant_id = $1 AND is_active \
          ORDER BY (role IN ('owner','company_admin')) DESC, sort_order NULLS LAST, created_at ASC \
          LIMIT 1",
     )
@@ -218,7 +218,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                          ) order by l.created_at desc), '[]'::json) as items \
                        from ( \
                          select * from leads \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::text is null or status = $3) \
                             and ($4::boolean is not true or archived_at is null) \
                           order by created_at desc limit $1 \
@@ -292,7 +292,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                     .unwrap_or_else(|| json!({}));
                 let lead_id = Uuid::new_v4();
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into leads (id, aid, name, email, phone, company, status, source, \
+                    "insert into leads (id, tenant_id, name, email, phone, company, status, source, \
                         surface_id, workflow_id, notes, custom_fields) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
                      returning id",
@@ -361,7 +361,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                        workflow_id = coalesce($10, workflow_id), \
                        notes = coalesce($11, notes), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -400,7 +400,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update leads set archived_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) and archived_at is null \
+                     where id = $1 and tenant_id::text = any($2::text[]) and archived_at is null \
                      returning id",
                 )
                 .bind(id)
@@ -449,7 +449,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                          ) order by c.name), '[]'::json) as items \
                        from ( \
                          select * from competitors \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::boolean is not true or coalesce(is_active, true)) \
                           order by name limit $1 \
                        ) c \
@@ -493,7 +493,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let name = req_str(&args, "name")?;
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into competitors (id, aid, name, website, description, strengths, \
+                    "insert into competitors (id, tenant_id, name, website, description, strengths, \
                         weaknesses, market_share, is_active) \
                      values ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8, true) \
                      returning id",
@@ -544,7 +544,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                        weaknesses = coalesce($7::text[], weaknesses), \
                        market_share = coalesce($8, market_share), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -580,7 +580,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update competitors set is_active = false, updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -626,7 +626,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                          ) order by b.brand_name), '[]'::json) as items \
                        from ( \
                          select * from brand_monitors \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::boolean is not true or coalesce(is_active, true)) \
                           order by brand_name limit $1 \
                        ) b \
@@ -670,7 +670,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 }
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into brand_monitors (id, aid, brand_name, keywords, platforms, is_active) \
+                    "insert into brand_monitors (id, tenant_id, brand_name, keywords, platforms, is_active) \
                      values ($1, $2, $3, $4::text[], $5::text[], true) \
                      returning id",
                 )
@@ -703,7 +703,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update brand_monitors set is_active = false, updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -753,7 +753,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                          ) order by t.created_at desc), '[]'::json) as items \
                        from ( \
                          select * from tickets \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::text is null or status = $3) \
                             and ($4::boolean is not true or archived_at is null) \
                           order by created_at desc limit $1 \
@@ -799,7 +799,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 ticket_status_ok(opt_str(&args, "status").as_deref())?;
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into tickets (id, aid, subject, description, status, priority, source) \
+                    "insert into tickets (id, tenant_id, subject, description, status, priority, source) \
                      values ($1, $2, $3, $4, $5, $6, $7) \
                      returning id",
                 )
@@ -845,7 +845,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                        status = coalesce($5, status), \
                        priority = coalesce($6, priority), \
                        updated_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) \
+                     where id = $1 and tenant_id::text = any($2::text[]) \
                      returning id",
                 )
                 .bind(id)
@@ -879,7 +879,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let id = ctx.uuid_arg(&args, "id")?;
                 let archived: Option<Uuid> = sqlx::query_scalar(
                     "update tickets set archived_at = now() \
-                     where id = $1 and aid::text = any($2::text[]) and archived_at is null \
+                     where id = $1 and tenant_id::text = any($2::text[]) and archived_at is null \
                      returning id",
                 )
                 .bind(id)
@@ -928,7 +928,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                          ) order by am.name), '[]'::json) as items \
                        from ( \
                          select * from automations \
-                          where aid::text = any($2::text[]) \
+                          where tenant_id::text = any($2::text[]) \
                             and ($3::boolean is not true or coalesce(is_active, true)) \
                           order by name limit $1 \
                        ) am \
@@ -972,7 +972,7 @@ pub fn register(mut reg: Registry, state: AppState) -> Registry {
                 let name = req_str(&args, "name")?;
                 let aid = scope_id(&ctx)?;
                 let id: Uuid = sqlx::query_scalar(
-                    "insert into automations (id, aid, name, description, trigger_type, \
+                    "insert into automations (id, tenant_id, name, description, trigger_type, \
                         trigger_config, action_type, action_config, is_active) \
                      values ($1, $2, $3, $4, $5, $6, $7, $8, true) \
                      returning id",

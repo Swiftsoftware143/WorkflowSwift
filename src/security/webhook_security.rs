@@ -88,7 +88,7 @@ pub async fn record_delivery(
     error_message: Option<&str>,
 ) {
     let res = sqlx::query(
-        r#"INSERT INTO delivery_log (target_id, aid, target, outcome, status_code, error_message)
+        r#"INSERT INTO delivery_log (target_id, tenant_id, target, outcome, status_code, error_message)
            VALUES ($1, $2, $3, $4, $5, $6)"#,
     )
     .bind(target_id)

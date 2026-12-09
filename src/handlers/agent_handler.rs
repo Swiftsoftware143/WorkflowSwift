@@ -42,11 +42,11 @@ pub async fn list_agents(
         let ws_id =
             Uuid::parse_str(ws).map_err(|_| AppError::BadRequest("Invalid workspace_id".into()))?;
         sqlx::query_as::<_, (Uuid, String, String, Option<String>, Option<i32>, Option<i32>, String)>(
-            "SELECT id, name, role, model, budget_credits, credits_spent, status FROM agent_profiles WHERE aid = $1 AND portfolio_company_id = $2 ORDER BY created_at"
+            "SELECT id, name, role, model, budget_credits, credits_spent, status FROM agent_profiles WHERE tenant_id = $1 AND portfolio_company_id = $2 ORDER BY created_at"
         ).bind(aid).bind(ws_id).fetch_all(&s.db).await?
     } else {
         sqlx::query_as::<_, (Uuid, String, String, Option<String>, Option<i32>, Option<i32>, String)>(
-            "SELECT id, name, role, model, budget_credits, credits_spent, status FROM agent_profiles WHERE aid = $1 ORDER BY created_at"
+            "SELECT id, name, role, model, budget_credits, credits_spent, status FROM agent_profiles WHERE tenant_id = $1 ORDER BY created_at"
         ).bind(aid).fetch_all(&s.db).await?
     };
 
@@ -75,7 +75,7 @@ pub async fn create_agent(
 
     if let Some(ref ws) = ws_id {
         let owned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND aid = $2)",
+            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND tenant_id = $2)",
         )
         .bind(ws)
         .bind(aid)
@@ -87,7 +87,7 @@ pub async fn create_agent(
     }
 
     sqlx::query(
-        "INSERT INTO agent_profiles (id, aid, portfolio_company_id, name, role, model, budget_credits) VALUES ($1,$2,$3,$4,$5,$6,$7)"
+        "INSERT INTO agent_profiles (id, tenant_id, portfolio_company_id, name, role, model, budget_credits) VALUES ($1,$2,$3,$4,$5,$6,$7)"
     ).bind(id).bind(aid).bind(ws_id).bind(&req.name)
     .bind(req.role.unwrap_or_else(|| "worker".into()))
     .bind(req.model).bind(req.budget_credits.unwrap_or(0))
@@ -105,7 +105,7 @@ pub async fn delete_agent(
     Path(id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    sqlx::query("DELETE FROM agent_profiles WHERE id = $1 AND aid = $2")
+    sqlx::query("DELETE FROM agent_profiles WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&s.db)

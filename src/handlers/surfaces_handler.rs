@@ -24,6 +24,7 @@ pub(crate) use super::admin_settings_handler::require_admin;
 #[derive(Debug, Serialize, FromRow)]
 pub struct Surface {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub name: String,
     pub slug: String,
@@ -61,12 +62,12 @@ pub struct UpdateInput {
 // still one literal at compile time.
 macro_rules! cols {
     () => {
-        "SELECT id, aid, name, slug, description, is_active, created_at, updated_at FROM surfaces"
+        "SELECT id, tenant_id, name, slug, description, is_active, created_at, updated_at FROM surfaces"
     };
 }
 
 const BY_ID: &str = concat!(cols!(), " WHERE id = $1");
-const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND aid = $2");
+const BY_ID_AID: &str = concat!(cols!(), " WHERE id = $1 AND tenant_id = $2");
 
 fn slugify(s: &str) -> String {
     s.to_lowercase()
@@ -96,8 +97,8 @@ pub async fn list(
         0
     };
     let rows = match &query.is_active {
-        Some(a) => sqlx::query_as::<_, Surface>("SELECT * FROM surfaces WHERE aid=$1 AND is_active=$2 ORDER BY name ASC LIMIT $3 OFFSET $4").bind(aid).bind(a).bind(limit).bind(offset).fetch_all(&state.db).await?,
-        None => sqlx::query_as::<_, Surface>("SELECT * FROM surfaces WHERE aid=$1 ORDER BY name ASC LIMIT $2 OFFSET $3").bind(aid).bind(limit).bind(offset).fetch_all(&state.db).await?,
+        Some(a) => sqlx::query_as::<_, Surface>("SELECT * FROM surfaces WHERE tenant_id=$1 AND is_active=$2 ORDER BY name ASC LIMIT $3 OFFSET $4").bind(aid).bind(a).bind(limit).bind(offset).fetch_all(&state.db).await?,
+        None => sqlx::query_as::<_, Surface>("SELECT * FROM surfaces WHERE tenant_id=$1 ORDER BY name ASC LIMIT $2 OFFSET $3").bind(aid).bind(limit).bind(offset).fetch_all(&state.db).await?,
     };
     Ok(Json(json!({"surfaces": rows, "count": rows.len()})))
 }
@@ -115,18 +116,19 @@ pub async fn create(
         .map(|s| slugify(&s))
         .unwrap_or_else(|| slugify(&b.name));
     // per-tenant unique slug
-    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM surfaces WHERE aid=$1 AND slug=$2")
-        .bind(aid)
-        .bind(&slug)
-        .fetch_one(&state.db)
-        .await?;
+    let dup: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM surfaces WHERE tenant_id=$1 AND slug=$2")
+            .bind(aid)
+            .bind(&slug)
+            .fetch_one(&state.db)
+            .await?;
     if dup > 0 {
         return Err(AppError::Duplicate(format!(
             "Surface slug '{}' already exists for this account",
             slug
         )));
     }
-    sqlx::query("INSERT INTO surfaces (id, aid, name, slug, description, is_active) VALUES ($1,$2,$3,$4,$5,$6)")
+    sqlx::query("INSERT INTO surfaces (id, tenant_id, name, slug, description, is_active) VALUES ($1,$2,$3,$4,$5,$6)")
         .bind(id).bind(aid).bind(&b.name).bind(&slug).bind(&b.description).bind(b.is_active.unwrap_or(true)).execute(&state.db).await?;
     let row = sqlx::query_as::<_, Surface>(BY_ID)
         .bind(id)
@@ -167,7 +169,7 @@ pub async fn update(
         .as_deref()
         .map(slugify)
         .unwrap_or_else(|| c.slug.clone());
-    sqlx::query("UPDATE surfaces SET name=COALESCE($3,name), slug=COALESCE($4,slug), description=COALESCE($5,description), is_active=COALESCE($6,is_active), updated_at=NOW() WHERE id=$1 AND aid=$2")
+    sqlx::query("UPDATE surfaces SET name=COALESCE($3,name), slug=COALESCE($4,slug), description=COALESCE($5,description), is_active=COALESCE($6,is_active), updated_at=NOW() WHERE id=$1 AND tenant_id=$2")
         .bind(id).bind(aid)
         .bind(b.name.as_ref().unwrap_or(&c.name))
         .bind(new_slug)
@@ -186,7 +188,7 @@ pub async fn delete(
 ) -> ApiResult<impl IntoResponse> {
     require_admin(&claims)?;
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
-    let r = sqlx::query("DELETE FROM surfaces WHERE id=$1 AND aid=$2")
+    let r = sqlx::query("DELETE FROM surfaces WHERE id=$1 AND tenant_id=$2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)

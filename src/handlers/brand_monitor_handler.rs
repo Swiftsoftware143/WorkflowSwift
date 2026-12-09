@@ -19,7 +19,7 @@ pub async fn list_brand_monitors(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let monitors = sqlx::query_as::<_, BrandMonitor>(
-        "SELECT * FROM brand_monitors WHERE aid = $1 ORDER BY brand_name ASC",
+        "SELECT * FROM brand_monitors WHERE tenant_id = $1 ORDER BY brand_name ASC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -68,7 +68,7 @@ pub async fn create_brand_monitor(
     }
 
     let monitor = sqlx::query_as::<_, BrandMonitor>(
-        r#"INSERT INTO brand_monitors (id, aid, brand_name, keywords, platforms, is_active)
+        r#"INSERT INTO brand_monitors (id, tenant_id, brand_name, keywords, platforms, is_active)
            VALUES ($1, $2, $3, $4::text[], $5::text[], true)
            RETURNING *"#,
     )
@@ -90,7 +90,7 @@ pub async fn delete_brand_monitor(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM brand_monitors WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM brand_monitors WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -121,7 +121,7 @@ pub async fn search_brand_mentions(
         ))?;
 
     let _monitor = sqlx::query_as::<_, BrandMonitor>(
-        "SELECT * FROM brand_monitors WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM brand_monitors WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(brand_monitor_id)
     .bind(aid)

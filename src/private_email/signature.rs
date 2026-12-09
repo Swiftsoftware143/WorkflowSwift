@@ -225,7 +225,7 @@ pub async fn load_workspace(
 
     #[allow(clippy::type_complexity)]
     let logo_row: Option<(String, Vec<u8>, Option<i32>, Option<i32>)> = sqlx::query_as(
-        "SELECT content_type, bytes, NULL::int, NULL::int FROM account_logos WHERE account_id = $1",
+        "SELECT content_type, bytes, NULL::int, NULL::int FROM account_logos WHERE tenant_id = $1",
     )
     .bind(tenant_id)
     .fetch_optional(db)

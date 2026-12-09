@@ -258,7 +258,7 @@ pub async fn authenticate(
     let row = matched.ok_or(AppError::Unauthorized)?;
 
     let key_id: Uuid = row.try_get("id")?;
-    let aid: Uuid = row.try_get("aid")?;
+    let aid: Uuid = row.try_get("tenant_id")?;
     let user_id: Uuid = row.try_get("user_id")?;
     let key_name: Option<String> = row.try_get("name").ok().flatten();
     let is_active: bool = row.try_get("is_active").unwrap_or(false);
@@ -304,7 +304,7 @@ pub async fn authenticate(
     // The owning user must still be active — a revoked user must not keep
     // working through a key that was minted before the revocation.
     let user_active: Option<bool> =
-        sqlx::query_scalar("SELECT is_active FROM users WHERE id = $1 AND aid = $2")
+        sqlx::query_scalar("SELECT is_active FROM users WHERE id = $1 AND tenant_id = $2")
             .bind(user_id)
             .bind(aid)
             .fetch_optional(&state.db)
@@ -376,7 +376,7 @@ async fn verify_candidates(
     token: &str,
 ) -> Result<Option<sqlx::postgres::PgRow>, AppError> {
     let rows = sqlx::query(
-        "SELECT id, aid, user_id, name, key_hash, permissions, is_active, expires_at \
+        "SELECT id, tenant_id, user_id, name, key_hash, permissions, is_active, expires_at \
          FROM api_keys WHERE prefix = $1",
     )
     .bind(prefix)

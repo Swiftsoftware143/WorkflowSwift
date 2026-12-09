@@ -87,7 +87,7 @@ async fn tick(state: &AppState, reported: &mut HashSet<Uuid>) -> Result<usize, A
            -- work that was already queued — otherwise a delay step due hours after the suspension
            -- would still send the customer's mail. The row is left pending (not failed): reactivate
            -- the account and the queue resumes where it was.
-           JOIN accounts a ON a.id = i.aid
+           JOIN accounts a ON a.id = i.tenant_id
            WHERE s.status = 'pending'
              AND s.step_type IN ('delay', 'wait')
              AND s.due_date IS NOT NULL

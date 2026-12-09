@@ -80,7 +80,7 @@ pub async fn list_clients(
              'portfolio_company_id', c.portfolio_company_id, 'sort_order', c.sort_order, \
              'is_active', c.is_active, 'created_at', c.created_at, 'updated_at', c.updated_at) \
            from clients c \
-          where c.aid = $1 \
+          where c.tenant_id = $1 \
           order by c.sort_order nulls last, c.name",
     )
     .bind(aid)
@@ -101,7 +101,7 @@ pub async fn get_client(
              'website', c.website, 'industry', c.industry, 'notes', c.notes, \
              'portfolio_company_id', c.portfolio_company_id, 'sort_order', c.sort_order, \
              'is_active', c.is_active, 'created_at', c.created_at, 'updated_at', c.updated_at) \
-           from clients c where c.id = $1 and c.aid = $2",
+           from clients c where c.id = $1 and c.tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -139,7 +139,7 @@ pub async fn create_client(
     let sort_order = req.get("sort_order").and_then(|v| v.as_i64());
 
     let row: Value = sqlx::query_scalar(
-        "insert into clients (id, aid, name, email, phone, website, industry, notes, \
+        "insert into clients (id, tenant_id, name, email, phone, website, industry, notes, \
                               portfolio_company_id, sort_order, is_active, created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, now(), now()) \
          returning json_build_object( \
@@ -185,7 +185,7 @@ pub async fn update_client(
         Option<i32>,
     )> = sqlx::query_as(
         "select name, email, phone, website, industry, notes, portfolio_company_id, sort_order \
-           from clients where id = $1 and aid = $2",
+           from clients where id = $1 and tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -243,7 +243,7 @@ pub async fn update_client(
         "update clients \
             set name = $3, email = $4, phone = $5, website = $6, industry = $7, notes = $8, \
                 portfolio_company_id = $9, sort_order = $10, updated_at = now() \
-          where id = $1 and aid = $2 \
+          where id = $1 and tenant_id = $2 \
           returning json_build_object( \
              'id', id, 'name', name, 'email', email, 'phone', phone, 'website', website, \
              'industry', industry, 'notes', notes, 'portfolio_company_id', portfolio_company_id, \
@@ -272,7 +272,7 @@ pub async fn delete_client(
 ) -> ApiResult<impl IntoResponse> {
     let aid = tenant(&claims)?;
     let affected = sqlx::query(
-        "update clients set is_active = false, updated_at = now() where id = $1 and aid = $2",
+        "update clients set is_active = false, updated_at = now() where id = $1 and tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -297,7 +297,7 @@ pub async fn list_dashboards(
              'id', d.id, 'name', d.name, 'description', d.description, 'layout', d.layout, \
              'sort_order', d.sort_order, 'is_active', d.is_active, \
              'created_at', d.created_at, 'updated_at', d.updated_at) \
-           from dashboards d where d.aid = $1 \
+           from dashboards d where d.tenant_id = $1 \
           order by d.sort_order nulls last, d.name",
     )
     .bind(aid)
@@ -317,7 +317,7 @@ pub async fn get_dashboard(
              'id', d.id, 'name', d.name, 'description', d.description, 'layout', d.layout, \
              'sort_order', d.sort_order, 'is_active', d.is_active, \
              'created_at', d.created_at, 'updated_at', d.updated_at) \
-           from dashboards d where d.id = $1 and d.aid = $2",
+           from dashboards d where d.id = $1 and d.tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -342,7 +342,7 @@ pub async fn create_dashboard(
     let sort_order = req.get("sort_order").and_then(|v| v.as_i64());
 
     let row: Value = sqlx::query_scalar(
-        "insert into dashboards (id, aid, name, description, layout, sort_order, is_active, \
+        "insert into dashboards (id, tenant_id, name, description, layout, sort_order, is_active, \
                                  created_at, updated_at) \
          values ($1, $2, $3, $4, $5, $6, true, now(), now()) \
          returning json_build_object( \
@@ -372,7 +372,7 @@ pub async fn update_dashboard(
 ) -> ApiResult<impl IntoResponse> {
     let aid = tenant(&claims)?;
     let current: Option<(String, Option<String>, Option<Value>, Option<i32>)> = sqlx::query_as(
-        "select name, description, layout, sort_order from dashboards where id = $1 and aid = $2",
+        "select name, description, layout, sort_order from dashboards where id = $1 and tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -404,7 +404,7 @@ pub async fn update_dashboard(
     let row: Value = sqlx::query_scalar(
         "update dashboards set name = $3, description = $4, layout = $5, sort_order = $6, \
                               updated_at = now() \
-          where id = $1 and aid = $2 \
+          where id = $1 and tenant_id = $2 \
           returning json_build_object( \
              'id', id, 'name', name, 'description', description, 'layout', layout, \
              'sort_order', sort_order, 'is_active', is_active, \
@@ -428,7 +428,7 @@ pub async fn delete_dashboard(
 ) -> ApiResult<impl IntoResponse> {
     let aid = tenant(&claims)?;
     let affected = sqlx::query(
-        "update dashboards set is_active = false, updated_at = now() where id = $1 and aid = $2",
+        "update dashboards set is_active = false, updated_at = now() where id = $1 and tenant_id = $2",
     )
     .bind(id)
     .bind(aid)

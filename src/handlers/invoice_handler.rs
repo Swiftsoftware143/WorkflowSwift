@@ -50,6 +50,7 @@ pub struct InvoiceRow {
     /// UnexpectedNullError }`) on the 3 rows that hold NULL — the same defect ADASwift's book had
     /// (fixed there in 7b77860) and the shape gate rule 5g now judges. `None` means the workspace
     /// was erased and the invoice was retained: the row is still a record, it just has no workspace.
+    #[sqlx(rename = "tenant_id")]
     pub aid: Option<Uuid>,
     pub plan_id: Uuid,
     /// Joined in on every read. A catalogue may stop listing the plan an old invoice names, and a
@@ -127,25 +128,25 @@ fn status_word(v: Option<&String>) -> Option<&'static str> {
     }
 }
 
-const CUST_BY_AID: &str = "SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+const CUST_BY_AID: &str = "SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
      i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid \
-     WHERE i.aid = $1 ORDER BY i.created_at DESC LIMIT 200";
+     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id \
+     WHERE i.tenant_id = $1 ORDER BY i.created_at DESC LIMIT 200";
 
-const CUST_BY_ID: &str = "SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+const CUST_BY_ID: &str = "SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
      i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid \
-     WHERE i.id = $1 AND i.aid = $2";
+     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id \
+     WHERE i.id = $1 AND i.tenant_id = $2";
 
-const ADMIN_ALL: &str = "SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+const ADMIN_ALL: &str = "SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
      i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid \
+     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id \
      ORDER BY i.created_at DESC LIMIT 500";
 
-const ADMIN_BY_ACCOUNT: &str = "SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+const ADMIN_BY_ACCOUNT: &str = "SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
      i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid \
-     WHERE i.aid = $1 ORDER BY i.created_at DESC LIMIT 500";
+     FROM invoices i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id \
+     WHERE i.tenant_id = $1 ORDER BY i.created_at DESC LIMIT 500";
 
 /// GET /api/v1/invoices — the caller's own invoices, newest first.
 pub async fn list_invoices(
@@ -272,13 +273,13 @@ pub async fn admin_create_invoice(
 
     let row = sqlx::query_as::<_, InvoiceRow>(
         "WITH ins AS ( \
-            INSERT INTO invoices (aid, plan_id, amount, status, due_date, paid_at) \
+            INSERT INTO invoices (tenant_id, plan_id, amount, status, due_date, paid_at) \
             VALUES ($1, $2, $3::numeric, $4, CAST($5 AS timestamptz), \
                     CASE WHEN $4 = 'paid' THEN now() ELSE NULL END) \
-            RETURNING id, aid, plan_id, amount, status, due_date, paid_at, created_at ) \
-         SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+            RETURNING id, tenant_id, plan_id, amount, status, due_date, paid_at, created_at ) \
+         SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
                 i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-           FROM ins i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid",
+           FROM ins i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id",
     )
     .bind(account)
     .bind(plan)
@@ -309,10 +310,10 @@ pub async fn admin_update_invoice(
             UPDATE invoices SET status = $2, \
                    paid_at = CASE WHEN $2 = 'paid' THEN COALESCE(paid_at, now()) ELSE NULL END \
              WHERE id = $1 \
-            RETURNING id, aid, plan_id, amount, status, due_date, paid_at, created_at ) \
-         SELECT i.id, i.aid, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
+            RETURNING id, tenant_id, plan_id, amount, status, due_date, paid_at, created_at ) \
+         SELECT i.id, i.tenant_id, i.plan_id, pt.name AS plan_name, a.name AS account_name, \
                 i.amount::text AS amount, i.status, i.due_date, i.paid_at, i.created_at \
-           FROM upd i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.aid",
+           FROM upd i LEFT JOIN plan_tiers pt ON pt.id = i.plan_id LEFT JOIN accounts a ON a.id = i.tenant_id",
     )
     .bind(id)
     .bind(status)

@@ -265,13 +265,14 @@ pub async fn update_mailbox(
     // is the same object as the conversation assignment (`private_email_messages.assigned_user_id`),
     // one teammate, two things they are responsible for.
     if let Some(Some(user_id)) = req.user_id {
-        let member: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM users WHERE id = $1 AND aid = $2 AND is_active = true")
-                .bind(user_id)
-                .bind(account_id)
-                .fetch_optional(&state.db)
-                .await
-                .map_err(AppError::Database)?;
+        let member: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM users WHERE id = $1 AND tenant_id = $2 AND is_active = true",
+        )
+        .bind(user_id)
+        .bind(account_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(AppError::Database)?;
         if member.is_none() {
             return Err(AppError::Validation(
                 "That person is not an active member of this account.".into(),

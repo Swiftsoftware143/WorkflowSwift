@@ -232,10 +232,11 @@ pub async fn provision_free_account(
     .fetch_optional(&state.db)
     .await?;
     if let Some(user_id) = existing {
-        let account_id: Option<Uuid> = sqlx::query_scalar("SELECT aid FROM users WHERE id = $1")
-            .bind(user_id)
-            .fetch_optional(&state.db)
-            .await?;
+        let account_id: Option<Uuid> =
+            sqlx::query_scalar("SELECT tenant_id FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_optional(&state.db)
+                .await?;
         return Ok((
             StatusCode::OK,
             Json(json!({
@@ -306,7 +307,7 @@ pub async fn provision_free_account(
         // Answer `already_exists` truthfully rather than 500-ing the caller.
         Err(AppError::Duplicate(_)) => {
             let account_id: Option<Uuid> = sqlx::query_scalar(
-                "SELECT aid FROM users WHERE lower(email) = $1 ORDER BY created_at ASC, id ASC LIMIT 1",
+                "SELECT tenant_id FROM users WHERE lower(email) = $1 ORDER BY created_at ASC, id ASC LIMIT 1",
             )
             .bind(&email)
             .fetch_optional(&state.db)

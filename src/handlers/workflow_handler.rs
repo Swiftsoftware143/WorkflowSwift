@@ -54,7 +54,7 @@ pub async fn list_workflows(
 
     let workflows = if let Some(surface_id) = query.surface {
         sqlx::query_as::<_, Workflow>(
-            "SELECT * FROM workflows WHERE aid = $1 AND is_active = true AND (surface_id = $2 OR surface_id IS NULL) ORDER BY name ASC",
+            "SELECT * FROM workflows WHERE tenant_id = $1 AND is_active = true AND (surface_id = $2 OR surface_id IS NULL) ORDER BY name ASC",
         )
         .bind(aid)
         .bind(surface_id)
@@ -62,7 +62,7 @@ pub async fn list_workflows(
         .await?
     } else {
         sqlx::query_as::<_, Workflow>(
-            "SELECT * FROM workflows WHERE aid = $1 AND is_active = true ORDER BY name ASC",
+            "SELECT * FROM workflows WHERE tenant_id = $1 AND is_active = true ORDER BY name ASC",
         )
         .bind(aid)
         .fetch_all(&state.db)
@@ -128,7 +128,7 @@ pub async fn create_workflow(
         .clone()
         .unwrap_or_else(|| "manual".to_string());
     let workflow = sqlx::query_as::<_, Workflow>(
-        r#"INSERT INTO workflows (id, aid, name, description, category, lifecycle_summary, tags, surface_id, trigger_type, trigger_config)
+        r#"INSERT INTO workflows (id, tenant_id, name, description, category, lifecycle_summary, tags, surface_id, trigger_type, trigger_config)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
            RETURNING *"#,
     )
@@ -163,7 +163,7 @@ pub async fn get_workflow(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)
@@ -190,7 +190,7 @@ pub async fn update_workflow(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let existing = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)
@@ -249,11 +249,12 @@ pub async fn delete_workflow(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("UPDATE workflows SET is_active = false WHERE id = $1 AND aid = $2")
-        .bind(id)
-        .bind(aid)
-        .execute(&state.db)
-        .await?;
+    let result =
+        sqlx::query("UPDATE workflows SET is_active = false WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(aid)
+            .execute(&state.db)
+            .await?;
 
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound("Workflow not found".to_string()));
@@ -276,7 +277,7 @@ async fn resolve_client_id(
         .and_then(|s| Uuid::parse_str(s).ok())
     {
         let owned: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM clients WHERE id = $1 AND aid = $2")
+            sqlx::query_scalar("SELECT id FROM clients WHERE id = $1 AND tenant_id = $2")
                 .bind(cid)
                 .bind(aid)
                 .fetch_optional(&state.db)
@@ -319,7 +320,7 @@ async fn run_in_process(
     }
 
     let balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -367,7 +368,7 @@ async fn run_in_process(
 
     // 3. charge only now that the run has actually happened.
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, -1, 'workflow_execution', $3)"#,
     )
     .bind(Uuid::new_v4())
@@ -472,7 +473,7 @@ async fn run_in_process(
     }
 
     let remaining_balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -887,7 +888,7 @@ pub async fn retire_mirrors_with(
 /// Fails closed: if the account still has workflow rows and their mirrors cannot be retired, the
 /// caller must refuse the delete rather than perform it.
 pub async fn retire_account_n8n_mirrors(state: &AppState, aid: Uuid) -> Result<usize, String> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workflows WHERE aid = $1")
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workflows WHERE tenant_id = $1")
         .bind(aid)
         .fetch_all(&state.db)
         .await
@@ -1149,7 +1150,7 @@ pub async fn create_workflow_step(
 
     // Verify workflow exists and belongs to account
     let _workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)
@@ -1235,7 +1236,7 @@ pub async fn update_workflow_step(
 
     // Verify workflow exists and belongs to account
     let _workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(workflow_id)
     .bind(aid)
@@ -1317,7 +1318,7 @@ pub async fn delete_workflow_step(
 
     // Verify workflow exists and belongs to account
     let _workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(workflow_id)
     .bind(aid)
@@ -1354,7 +1355,7 @@ pub async fn reorder_workflow_steps(
 
     // Verify workflow exists and belongs to account
     let _workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)
@@ -1434,7 +1435,7 @@ pub(crate) async fn run_workflow_as(
     features::enforce_feature_limit(&state.db, aid, "max_instances", "Instances").await?;
 
     let workflow = sqlx::query_as::<_, Workflow>(
-        "SELECT * FROM workflows WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM workflows WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)

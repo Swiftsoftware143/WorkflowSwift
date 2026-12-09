@@ -39,7 +39,7 @@ pub fn sign_hmac(secret: &str, body: &[u8]) -> String {
 /// `secret_box` (AES-256-GCM under the app master key), and opened only here at sign time.
 pub async fn ensure_workspace_secret(state: &AppState, aid: Uuid) -> Result<String, AppError> {
     let stored: Option<String> =
-        sqlx::query_scalar("SELECT secret FROM workspace_webhook_secrets WHERE aid = $1")
+        sqlx::query_scalar("SELECT secret FROM workspace_webhook_secrets WHERE tenant_id = $1")
             .bind(aid)
             .fetch_optional(&state.db)
             .await?
@@ -57,8 +57,8 @@ pub async fn ensure_workspace_secret(state: &AppState, aid: Uuid) -> Result<Stri
     let secret = hex::encode(buf);
     let sealed = crate::secret_box::seal(aid, &secret)?;
     sqlx::query(
-        "INSERT INTO workspace_webhook_secrets (aid, secret) VALUES ($1, $2)
-         ON CONFLICT (aid) DO UPDATE SET secret = EXCLUDED.secret",
+        "INSERT INTO workspace_webhook_secrets (tenant_id, secret) VALUES ($1, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET secret = EXCLUDED.secret",
     )
     .bind(aid)
     .bind(&sealed)
@@ -112,7 +112,7 @@ pub async fn enqueue(
     let id = Uuid::new_v4();
     let inserted = sqlx::query(
         "INSERT INTO outbound_delivery
-           (id, aid, kind, event_id, target_id, destination, payload, dispatch)
+           (id, tenant_id, kind, event_id, target_id, destination, payload, dispatch)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
     .bind(id)
@@ -165,7 +165,7 @@ struct Job {
 async fn claim_job(pool: &PgPool) -> Result<Option<Job>, AppError> {
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
-        "SELECT id, aid, kind, target_id, destination, payload, dispatch, attempts
+        "SELECT id, tenant_id, kind, target_id, destination, payload, dispatch, attempts
            FROM outbound_delivery
           WHERE status = 'pending' AND next_attempt_at <= now()
           ORDER BY next_attempt_at ASC
@@ -179,7 +179,7 @@ async fn claim_job(pool: &PgPool) -> Result<Option<Job>, AppError> {
     };
     let job = Job {
         id: r.get("id"),
-        aid: r.get("aid"),
+        aid: r.get("tenant_id"),
         kind: r.get("kind"),
         target_id: r.get("target_id"),
         destination: r.get("destination"),
@@ -272,7 +272,7 @@ async fn deliver_integration_target(state: &AppState, job: &Job) -> (bool, Optio
     };
     let row: Option<(String, Option<String>)> = match sqlx::query_as(
         "SELECT COALESCE(webhook_url, ''), provider_preset \
-               FROM integration_targets WHERE id = $1 AND aid = $2 AND is_active = true",
+               FROM integration_targets WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(target_id)
     .bind(job.aid)

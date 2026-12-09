@@ -56,7 +56,7 @@ pub async fn list_competitors(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let competitors = sqlx::query_as::<_, Competitor>(
-        "SELECT * FROM competitors WHERE aid = $1 ORDER BY name ASC",
+        "SELECT * FROM competitors WHERE tenant_id = $1 ORDER BY name ASC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -101,7 +101,7 @@ pub async fn create_competitor(
     let market_share = req.get("market_share").and_then(|v| v.as_f64());
 
     let competitor = sqlx::query_as::<_, Competitor>(
-        r#"INSERT INTO competitors (id, aid, name, website, description, strengths, weaknesses, market_share, is_active)
+        r#"INSERT INTO competitors (id, tenant_id, name, website, description, strengths, weaknesses, market_share, is_active)
            VALUES ($1, $2, $3, $4, $5, $6::text[], $7::text[], $8, true)
            RETURNING *"#,
     )
@@ -127,13 +127,14 @@ pub async fn update_competitor(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let _existing =
-        sqlx::query_as::<_, Competitor>("SELECT * FROM competitors WHERE id = $1 AND aid = $2")
-            .bind(id)
-            .bind(aid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or(AppError::NotFound("Competitor not found".to_string()))?;
+    let _existing = sqlx::query_as::<_, Competitor>(
+        "SELECT * FROM competitors WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(aid)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound("Competitor not found".to_string()))?;
 
     if let Some(raw) = req.get("name").and_then(|v| v.as_str()) {
         // Same guard as the create door: a rename must not become a 500 either.
@@ -223,7 +224,7 @@ pub async fn delete_competitor(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM competitors WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM competitors WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -249,19 +250,20 @@ pub async fn list_competitor_changes(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let owned =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM competitors WHERE id = $1 AND aid = $2")
-            .bind(id)
-            .bind(aid)
-            .fetch_one(&state.db)
-            .await?;
+    let owned = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM competitors WHERE id = $1 AND tenant_id = $2",
+    )
+    .bind(id)
+    .bind(aid)
+    .fetch_one(&state.db)
+    .await?;
     if owned == 0 {
         return Err(AppError::NotFound("Competitor not found".to_string()));
     }
 
     let rows = sqlx::query(
         "SELECT id::text, change_type, description, source_url, detected_at::text \
-         FROM competitor_changes WHERE competitor_id = $1 AND aid = $2 \
+         FROM competitor_changes WHERE competitor_id = $1 AND tenant_id = $2 \
          ORDER BY detected_at DESC LIMIT 200",
     )
     .bind(id)
@@ -293,7 +295,7 @@ pub async fn check_competitor(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let competitor = sqlx::query_as::<_, Competitor>(
-        "SELECT * FROM competitors WHERE id = $1 AND aid = $2 AND is_active = true",
+        "SELECT * FROM competitors WHERE id = $1 AND tenant_id = $2 AND is_active = true",
     )
     .bind(id)
     .bind(aid)
@@ -324,7 +326,7 @@ pub async fn check_competitor(
 
     // What the LAST check saw. NULL means never checked, and that is answered as a baseline rather
     // than as "unchanged": a comparison that could not be made is not a comparison that passed.
-    let prev = sqlx::query("SELECT snapshot_hash, snapshot_bytes, snapshot_at FROM competitors WHERE id = $1 AND aid = $2")
+    let prev = sqlx::query("SELECT snapshot_hash, snapshot_bytes, snapshot_at FROM competitors WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .fetch_one(&state.db)
@@ -393,7 +395,7 @@ pub async fn check_competitor(
     };
     if let Some(kind) = record_kind {
         sqlx::query(
-            "INSERT INTO competitor_changes (competitor_id, aid, change_type, description, source_url) \
+            "INSERT INTO competitor_changes (competitor_id, tenant_id, change_type, description, source_url) \
              VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(competitor.id)

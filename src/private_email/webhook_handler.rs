@@ -769,7 +769,7 @@ async fn open_ticket_for_message(
     );
 
     let ticket_id: Uuid = sqlx::query_scalar(
-        r#"INSERT INTO tickets (id, aid, subject, description, status, priority, source)
+        r#"INSERT INTO tickets (id, tenant_id, subject, description, status, priority, source)
            VALUES (gen_random_uuid(), $1, $2, $3, 'open', 'medium', 'email')
            RETURNING id"#,
     )

@@ -94,7 +94,7 @@ pub async fn receive_incoming(
     // so a workflow bound to a source without a campaign accepts every push from that source,
     // while one bound to a specific campaign does not answer a different campaign's push.
     let workflow = sqlx::query_as::<_, WorkflowRow>(
-        r#"SELECT id, aid, name, description, category
+        r#"SELECT id, tenant_id, name, description, category
            FROM workflows
            WHERE is_active = true
            AND (
@@ -176,7 +176,7 @@ pub async fn receive_incoming(
     let instance_id = Uuid::new_v4();
 
     sqlx::query(
-        r#"INSERT INTO workflow_instances (id, workflow_id, client_id, aid, name, status, current_step_order, context)
+        r#"INSERT INTO workflow_instances (id, workflow_id, client_id, tenant_id, name, status, current_step_order, context)
            VALUES ($1, $2, $3, $4, $5, 'active', 0, $6)"#,
     )
     .bind(instance_id)
@@ -264,6 +264,7 @@ pub async fn receive_incoming(
 #[derive(Debug, sqlx::FromRow)]
 struct WorkflowRow {
     id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     aid: Uuid,
     name: String,
     description: Option<String>,

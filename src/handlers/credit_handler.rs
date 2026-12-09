@@ -39,7 +39,7 @@ pub async fn grant_plan_welcome_credits(
     let granted: Option<i32> = sqlx::query_scalar(
         r#"
         INSERT INTO credit_transactions
-               (id, aid, amount, transaction_type, description, reference_id)
+               (id, tenant_id, amount, transaction_type, description, reference_id)
         SELECT $1, $2, g.amount, 'grant',
                'Welcome credits: first month of ' || COALESCE(g.name, 'your plan'),
                'plan_allowance:' || COALESCE(g.slug, 'unknown')
@@ -63,7 +63,7 @@ pub async fn grant_plan_welcome_credits(
           ) g
          WHERE g.amount > 0
            AND NOT EXISTS (
-               SELECT 1 FROM credit_transactions ct WHERE ct.aid = $2
+               SELECT 1 FROM credit_transactions ct WHERE ct.tenant_id = $2
            )
         RETURNING amount
         "#,
@@ -114,7 +114,7 @@ pub async fn credit_balance(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -123,7 +123,7 @@ pub async fn credit_balance(
 
     // Count total used credits (negative amounts)
     let used: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(ABS(amount)), 0) FROM credit_transactions WHERE aid = $1 AND amount < 0 AND transaction_type = 'usage'",
+        "SELECT COALESCE(SUM(ABS(amount)), 0) FROM credit_transactions WHERE tenant_id = $1 AND amount < 0 AND transaction_type = 'usage'",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -132,7 +132,7 @@ pub async fn credit_balance(
 
     // Rollover balance: sum of all 'rollover' transactions
     let rollover_balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1 AND transaction_type = 'rollover'",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1 AND transaction_type = 'rollover'",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -176,7 +176,7 @@ pub async fn list_transactions(
     let rows = sqlx::query(
         r#"SELECT id, amount, transaction_type, description, reference_id, created_at::text
            FROM credit_transactions
-           WHERE aid = $1
+           WHERE tenant_id = $1
            ORDER BY created_at DESC
            LIMIT 100"#,
     )
@@ -284,7 +284,7 @@ pub async fn rollover_credits(
 
     let non_rollover: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions \
-         WHERE aid = $1 AND transaction_type <> 'rollover'",
+         WHERE tenant_id = $1 AND transaction_type <> 'rollover'",
     )
     .bind(aid)
     .fetch_one(&mut *tx)
@@ -299,7 +299,7 @@ pub async fn rollover_credits(
     }
 
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, $3, 'rollover', 'Credits rolled over from previous cycle — never expires')"#,
     )
     .bind(Uuid::new_v4())
@@ -313,7 +313,7 @@ pub async fn rollover_credits(
     // -N here cancels the +N that was just moved and `non_rollover` reads 0 next time — the same
     // credits can never be moved twice.
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, $3, 'rollover_move', 'Moved into the rollover bucket — never expires')"#,
     )
     .bind(Uuid::new_v4())
@@ -323,7 +323,7 @@ pub async fn rollover_credits(
     .await?;
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&mut *tx)
@@ -367,7 +367,7 @@ pub async fn deduct_credit(
     }
 
     let balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -386,7 +386,7 @@ pub async fn deduct_credit(
     }
 
     sqlx::query(
-        r#"INSERT INTO credit_transactions (id, aid, amount, transaction_type, description)
+        r#"INSERT INTO credit_transactions (id, tenant_id, amount, transaction_type, description)
            VALUES ($1, $2, $3, 'usage', $4)"#,
     )
     .bind(Uuid::new_v4())
@@ -397,7 +397,7 @@ pub async fn deduct_credit(
     .await?;
 
     let new_balance: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(&state.db)

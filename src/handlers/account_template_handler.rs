@@ -97,7 +97,7 @@ async fn account_tier(db: &PgPool, aid: Uuid) -> Result<(String, String, i32), A
                   COALESCE(pt.name, 'Free')  AS name,
                   COALESCE(pt.sort_order, 0) AS rank
              FROM accounts a
-             LEFT JOIN account_plans ap ON ap.aid = a.id AND ap.status = 'active'
+             LEFT JOIN account_plans ap ON ap.tenant_id = a.id AND ap.status = 'active'
              LEFT JOIN plan_tiers  pt ON pt.id = ap.plan_id
             WHERE a.id = $1
             ORDER BY pt.sort_order DESC NULLS LAST
@@ -124,7 +124,7 @@ async fn load_copy(db: &PgPool, aid: Uuid, id: Uuid) -> Result<AccountTemplateRo
              FROM account_templates c
              LEFT JOIN workflow_templates t ON t.id = c.source_template_id
              LEFT JOIN plan_tiers mt ON mt.slug = t.min_tier_slug
-            WHERE c.id = $1 AND c.aid = $2"#,
+            WHERE c.id = $1 AND c.tenant_id = $2"#,
     )
     .bind(id)
     .bind(aid)
@@ -169,8 +169,8 @@ pub async fn list_template_library(
                   c.version AS my_version
              FROM workflow_templates t
              LEFT JOIN plan_tiers pt ON pt.slug = t.min_tier_slug
-             LEFT JOIN account_templates c ON c.aid = $1 AND c.source_template_id = t.id
-            WHERE t.aid IS NULL AND t.is_public = true AND COALESCE(t.is_active, true)
+             LEFT JOIN account_templates c ON c.tenant_id = $1 AND c.source_template_id = t.id
+            WHERE t.tenant_id IS NULL AND t.is_public = true AND COALESCE(t.is_active, true)
             ORDER BY COALESCE(pt.sort_order, 2147483647), t.sort_order, t.name"#,
     )
     .bind(aid)
@@ -232,7 +232,7 @@ pub async fn list_account_templates(
              FROM account_templates c
              LEFT JOIN workflow_templates t ON t.id = c.source_template_id
              LEFT JOIN plan_tiers mt ON mt.slug = t.min_tier_slug
-            WHERE c.aid = $1
+            WHERE c.tenant_id = $1
             ORDER BY COALESCE(mt.sort_order, 2147483647), c.name"#,
     )
     .bind(aid)
@@ -406,7 +406,7 @@ pub async fn update_account_template(
               SET name = $3, description = $4, definition = $5,
                   schema_version = 1, version = c.version + 1,
                   is_edited = true, updated_at = now()
-            WHERE c.id = $1 AND c.aid = $2
+            WHERE c.id = $1 AND c.tenant_id = $2
         RETURNING c.id, c.source_template_id, c.library_key, c.name, c.description, c.category,
                   c.tags, c.icon, c.definition, c.version, c.is_edited, c.installed_at, c.updated_at,
                   COALESCE((SELECT mt.sort_order FROM workflow_templates t
@@ -494,7 +494,7 @@ pub async fn reset_account_template(
                   is_edited = false,
                   updated_at = now()
              FROM workflow_templates t
-            WHERE c.id = $1 AND c.aid = $2 AND t.id = $3
+            WHERE c.id = $1 AND c.tenant_id = $2 AND t.id = $3
         RETURNING c.id, c.source_template_id, c.library_key, c.name, c.description, c.category,
                   c.tags, c.icon, c.definition, c.version, c.is_edited, c.installed_at, c.updated_at,
                   COALESCE((SELECT mt.sort_order FROM workflow_templates t2
@@ -582,7 +582,7 @@ pub async fn install_account_template(
     let workflow_id = Uuid::new_v4();
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        r#"INSERT INTO workflows (id, aid, name, description, category, tags)
+        r#"INSERT INTO workflows (id, tenant_id, name, description, category, tags)
            VALUES ($1, $2, $3, $4, $5, $6)"#,
     )
     .bind(workflow_id)
@@ -641,7 +641,7 @@ pub async fn claim_library_template(
         r#"SELECT t.name, COALESCE(mt.sort_order, 2147483647) AS required_rank, mt.name AS tier_name
              FROM workflow_templates t
              LEFT JOIN plan_tiers mt ON mt.slug = t.min_tier_slug
-            WHERE t.id = $1 AND t.aid IS NULL AND COALESCE(t.is_active, true)"#,
+            WHERE t.id = $1 AND t.tenant_id IS NULL AND COALESCE(t.is_active, true)"#,
     )
     .bind(template_id)
     .fetch_optional(&state.db)
@@ -698,7 +698,7 @@ pub async fn admin_list_template_library(
                   t.version
              FROM workflow_templates t
              LEFT JOIN plan_tiers pt ON pt.slug = t.min_tier_slug
-            WHERE t.aid IS NULL
+            WHERE t.tenant_id IS NULL
             ORDER BY COALESCE(pt.sort_order, 2147483647), t.sort_order, t.name"#,
     )
     .fetch_all(&state.db)
@@ -708,9 +708,9 @@ pub async fn admin_list_template_library(
         sqlx::query_as::<_, (Uuid, String, String, Option<String>, Option<String>, i64)>(
             r#"SELECT a.id, a.name, a.account_slug,
                   pt.slug, pt.name,
-                  (SELECT count(*) FROM account_templates c WHERE c.aid = a.id) AS templates
+                  (SELECT count(*) FROM account_templates c WHERE c.tenant_id = a.id) AS templates
              FROM accounts a
-             LEFT JOIN account_plans ap ON ap.aid = a.id AND ap.status = 'active'
+             LEFT JOIN account_plans ap ON ap.tenant_id = a.id AND ap.status = 'active'
              LEFT JOIN plan_tiers pt ON pt.id = ap.plan_id
             ORDER BY a.name"#,
         )
@@ -802,7 +802,7 @@ pub async fn admin_set_template_tier(
     }
 
     let updated: Option<String> = sqlx::query_scalar(
-        "UPDATE workflow_templates SET min_tier_slug = $2 WHERE id = $1 AND aid IS NULL RETURNING name",
+        "UPDATE workflow_templates SET min_tier_slug = $2 WHERE id = $1 AND tenant_id IS NULL RETURNING name",
     )
     .bind(id)
     .bind(&slug)

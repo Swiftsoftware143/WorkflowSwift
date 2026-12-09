@@ -675,7 +675,7 @@ async fn record_rendition(state: &AppState, req: RenditionRequest<'_>) -> Result
     {
         Some(u) => Some(u),
         None => sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM users WHERE aid = $1 AND is_active ORDER BY created_at LIMIT 1",
+            "SELECT id FROM users WHERE tenant_id = $1 AND is_active ORDER BY created_at LIMIT 1",
         )
         .bind(req.aid)
         .fetch_optional(&state.db)
@@ -695,7 +695,7 @@ async fn record_rendition(state: &AppState, req: RenditionRequest<'_>) -> Result
     let rendition_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO account_renditions
-           (id, aid, user_id, workflow_id, instance_id, step_type, step_name, provider,
+           (id, tenant_id, user_id, workflow_id, instance_id, step_type, step_name, provider,
             provider_asset_id, provider_asset_url, preview_url, thumbnail_url, asset_type,
             provider_category, retention_expires_at, status, metadata)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
@@ -928,7 +928,7 @@ pub async fn find_or_create_system_client(
     let sys_email = format!("incoming+{}@workflowswift.local", source);
 
     let existing: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM clients WHERE email = $1 AND aid = $2")
+        sqlx::query_scalar("SELECT id FROM clients WHERE email = $1 AND tenant_id = $2")
             .bind(&sys_email)
             .bind(aid)
             .fetch_optional(db)
@@ -941,7 +941,7 @@ pub async fn find_or_create_system_client(
 
     let client_id = Uuid::new_v4();
     sqlx::query(
-        r#"INSERT INTO clients (id, aid, name, email, is_active)
+        r#"INSERT INTO clients (id, tenant_id, name, email, is_active)
            VALUES ($1, $2, $3, $4, true)
            ON CONFLICT (id) DO NOTHING"#,
     )
@@ -981,7 +981,7 @@ pub async fn create_instance(
 ) -> Result<Uuid, AppError> {
     let instance_id = Uuid::new_v4();
     sqlx::query(
-        r#"INSERT INTO workflow_instances (id, workflow_id, client_id, aid, name, status, current_step_order)
+        r#"INSERT INTO workflow_instances (id, workflow_id, client_id, tenant_id, name, status, current_step_order)
            VALUES ($1, $2, $3, $4, $5, $6, 0)"#,
     )
     .bind(instance_id)
@@ -1081,7 +1081,7 @@ pub async fn resume_instance(
     actor: &str,
 ) -> Result<ExecutionOutcome, AppError> {
     let instance = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT workflow_id, aid FROM workflow_instances WHERE id = $1",
+        "SELECT workflow_id, tenant_id FROM workflow_instances WHERE id = $1",
     )
     .bind(instance_id)
     .fetch_optional(&state.db)
@@ -2258,7 +2258,7 @@ mod tests {
         // control: the pre-fix read, on the same failing query, produced a null metric that the walk
         // reported as a completed step — indistinguishable from a widget nobody had pushed to.
         let swallowed: Option<Value> = sqlx::query_scalar(
-            r#"SELECT metric_value FROM dashboard_data WHERE aid = $1 AND metric_key = $2 ORDER BY recorded_at DESC LIMIT 1"#,
+            r#"SELECT metric_value FROM dashboard_data WHERE tenant_id = $1 AND metric_key = $2 ORDER BY recorded_at DESC LIMIT 1"#,
         )
         .bind(Uuid::nil())
         .bind("site-flipping_trends")

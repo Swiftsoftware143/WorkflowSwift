@@ -155,7 +155,7 @@ fn tier_column_sql(col: &str) -> Option<&'static str> {
 /// Free ($0.00, sort_order 0) — and the free tier is the only $0 active tier.
 pub async fn resolve_plan_id(db: &PgPool, aid: Uuid) -> Result<Option<Uuid>, AppError> {
     if let Some(pid) = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT plan_id FROM account_plans WHERE aid = $1 AND status = 'active' \
+        "SELECT plan_id FROM account_plans WHERE tenant_id = $1 AND status = 'active' \
          ORDER BY started_at DESC LIMIT 1",
     )
     .bind(aid)
@@ -201,7 +201,7 @@ pub async fn resolve_plan_id(db: &PgPool, aid: Uuid) -> Result<Option<Uuid>, App
 /// behaviour, and an unreadable row can never make a genuinely-subscribed workspace look plan-less.
 pub async fn plan_assigned(db: &PgPool, aid: Uuid) -> bool {
     let from_subscription = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT plan_id FROM account_plans WHERE aid = $1 AND status = 'active' \
+        "SELECT plan_id FROM account_plans WHERE tenant_id = $1 AND status = 'active' \
          ORDER BY started_at DESC LIMIT 1",
     )
     .bind(aid)
@@ -551,7 +551,7 @@ pub async fn get_usage_json(db: &PgPool, aid: Uuid) -> serde_json::Value {
         }
     }
     let credits: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE aid = $1",
+        "SELECT COALESCE(SUM(amount), 0) FROM credit_transactions WHERE tenant_id = $1",
     )
     .bind(aid)
     .fetch_one(db)
@@ -600,7 +600,7 @@ async fn usage_plan_block(db: &PgPool, aid: Uuid, pid: Option<Uuid>) -> serde_js
         return serde_json::Value::Null;
     };
     let held: bool = sqlx::query_scalar::<_, Option<bool>>(
-        "SELECT EXISTS(SELECT 1 FROM account_plans WHERE aid = $1 AND status = 'active' \
+        "SELECT EXISTS(SELECT 1 FROM account_plans WHERE tenant_id = $1 AND status = 'active' \
                         AND plan_id = $2) OR (SELECT plan_id FROM accounts WHERE id = $1) = $2",
     )
     .bind(aid)
@@ -623,7 +623,7 @@ async fn usage_plan_block(db: &PgPool, aid: Uuid, pid: Option<Uuid>) -> serde_js
                                   AND s.expires_at - s.started_at >= interval '300 days' \
                              THEN 'yearly' ELSE 'monthly' END \
                    FROM account_plans s \
-                  WHERE s.aid = $2 AND s.plan_id = t.id AND s.status = 'active' \
+                  WHERE s.tenant_id = $2 AND s.plan_id = t.id AND s.status = 'active' \
                   ORDER BY s.started_at DESC LIMIT 1) \
            FROM plan_tiers t WHERE t.id = $1",
     )
@@ -665,67 +665,67 @@ async fn count_usage(db: &PgPool, aid: Uuid, feature_key: &str) -> Result<i64, A
         // it held 3 rows and only 2 active ones (kanban t_0e15946c). Same rule as `max_users`
         // below, which already excludes inactive rows.
         "max_workflows" | "workflows" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM workflows WHERE aid = $1 AND is_active = true",
+            "SELECT COUNT(*) FROM workflows WHERE tenant_id = $1 AND is_active = true",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_templates" | "templates" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM workflow_templates WHERE aid = $1",
+            "SELECT COUNT(*) FROM workflow_templates WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_instances" | "instances" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM workflow_instances WHERE aid = $1",
+            "SELECT COUNT(*) FROM workflow_instances WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_users" | "users" | "team_members" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM users WHERE aid = $1 AND is_active = true",
+            "SELECT COUNT(*) FROM users WHERE tenant_id = $1 AND is_active = true",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_automations" | "automations" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM automations WHERE aid = $1",
+            "SELECT COUNT(*) FROM automations WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_integrations" | "integrations" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM integration_targets WHERE aid = $1",
+            "SELECT COUNT(*) FROM integration_targets WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_api_keys" | "api_keys" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM api_keys WHERE aid = $1",
+            "SELECT COUNT(*) FROM api_keys WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_clients" | "clients" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM clients WHERE aid = $1 AND is_active = true",
+            "SELECT COUNT(*) FROM clients WHERE tenant_id = $1 AND is_active = true",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
         "max_portfolio" | "portfolio" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM portfolio_companies WHERE aid = $1",
+            "SELECT COUNT(*) FROM portfolio_companies WHERE tenant_id = $1",
         )
         .bind(aid)
         .fetch_one(db)
         .await?),
-        "max_tags" | "tags" => Ok(
-            sqlx::query_scalar("SELECT COUNT(*) FROM tags WHERE aid = $1")
-                .bind(aid)
-                .fetch_one(db)
-                .await?,
-        ),
+        "max_tags" | "tags" => Ok(sqlx::query_scalar(
+            "SELECT COUNT(*) FROM tags WHERE tenant_id = $1",
+        )
+        .bind(aid)
+        .fetch_one(db)
+        .await?),
         "max_industries" | "industries" => Ok(sqlx::query_scalar(
-            "SELECT COUNT(*) FROM account_industries WHERE aid = $1 AND is_active = true",
+            "SELECT COUNT(*) FROM account_industries WHERE tenant_id = $1 AND is_active = true",
         )
         .bind(aid)
         .fetch_one(db)

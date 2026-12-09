@@ -16,6 +16,7 @@ pub struct CreditPackage {
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct CreditTransaction {
     pub id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub amount: i32,
     pub transaction_type: String,

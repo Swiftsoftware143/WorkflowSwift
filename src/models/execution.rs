@@ -27,6 +27,7 @@ pub struct WorkflowExecutionLog {
 pub struct WorkflowTriggerQueue {
     pub id: Uuid,
     pub workflow_id: Uuid,
+    #[sqlx(rename = "tenant_id")]
     pub aid: Uuid,
     pub trigger_type: String,
     pub trigger_source: Option<String>,

@@ -30,10 +30,11 @@ pub struct ListTemplatesQuery {
 /// `delete_template` scope by `aid = $2` and answer 404. Measured live: PUT and DELETE on a seeded
 /// public template both 404 (kanban t_be118f36).
 async fn owned_template_ids(db: &sqlx::PgPool, aid: Uuid) -> Result<HashSet<Uuid>, sqlx::Error> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workflow_templates WHERE aid = $1")
-        .bind(aid)
-        .fetch_all(db)
-        .await?;
+    let ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM workflow_templates WHERE tenant_id = $1")
+            .bind(aid)
+            .fetch_all(db)
+            .await?;
     Ok(ids.into_iter().collect())
 }
 
@@ -111,7 +112,7 @@ pub async fn list_templates(
 
     // Determine which templates this account's plan allows
     let plan_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT plan_id FROM account_plans WHERE aid = $1 AND status = 'active'",
+        "SELECT plan_id FROM account_plans WHERE tenant_id = $1 AND status = 'active'",
     )
     .bind(aid)
     .fetch_optional(&state.db)
@@ -161,7 +162,7 @@ pub async fn list_templates(
     // If a specific industry is requested, also check user has access to it
     if let Some(ref industry_slug) = query.industry {
         let has_industry: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM account_industries WHERE aid = $1 AND industry_slug = $2 AND is_active = true)"
+            "SELECT EXISTS(SELECT 1 FROM account_industries WHERE tenant_id = $1 AND industry_slug = $2 AND is_active = true)"
         )
         .bind(aid)
         .bind(industry_slug)
@@ -213,7 +214,7 @@ pub async fn list_templates(
             sqlx::query_as::<_, WorkflowTemplate>(
                 r#"SELECT DISTINCT wt.* FROM workflow_templates wt
                    INNER JOIN template_categories tc ON tc.slug = wt.category AND tc.is_active = true
-                   WHERE (wt.aid = $1 OR (wt.is_public = true))
+                   WHERE (wt.tenant_id = $1 OR (wt.is_public = true))
                    AND tc.slug = $2
                    AND (wt.surface_id = $3 OR wt.surface_id IS NULL)
                    ORDER BY wt.name ASC"#,
@@ -227,7 +228,7 @@ pub async fn list_templates(
             sqlx::query_as::<_, WorkflowTemplate>(
                 r#"SELECT DISTINCT wt.* FROM workflow_templates wt
                    INNER JOIN template_categories tc ON tc.slug = wt.category AND tc.is_active = true
-                   WHERE (wt.aid = $1 OR (wt.is_public = true))
+                   WHERE (wt.tenant_id = $1 OR (wt.is_public = true))
                    AND tc.slug = $2
                    ORDER BY wt.name ASC"#,
             )
@@ -239,7 +240,7 @@ pub async fn list_templates(
         templates
     } else if let Some(surface_id) = query.surface {
         sqlx::query_as::<_, WorkflowTemplate>(
-            "SELECT DISTINCT * FROM workflow_templates WHERE (aid = $1 OR (is_public = true)) AND (surface_id = $2 OR surface_id IS NULL) ORDER BY name ASC",
+            "SELECT DISTINCT * FROM workflow_templates WHERE (tenant_id = $1 OR (is_public = true)) AND (surface_id = $2 OR surface_id IS NULL) ORDER BY name ASC",
         )
         .bind(aid)
         .bind(surface_id)
@@ -247,7 +248,7 @@ pub async fn list_templates(
         .await?
     } else {
         sqlx::query_as::<_, WorkflowTemplate>(
-            "SELECT DISTINCT * FROM workflow_templates WHERE aid = $1 OR (is_public = true) ORDER BY name ASC",
+            "SELECT DISTINCT * FROM workflow_templates WHERE tenant_id = $1 OR (is_public = true) ORDER BY name ASC",
         )
         .bind(aid)
         .fetch_all(&state.db)
@@ -262,7 +263,7 @@ pub async fn list_templates(
                JOIN workflow_templates wt ON wt.id = vpit.template_id
                JOIN template_categories tc ON tc.slug = vpit.industry_slug
                WHERE vpit.plan_id = $1
-                  AND (wt.aid = $2 OR wt.is_public = true)
+                  AND (wt.tenant_id = $2 OR wt.is_public = true)
                ORDER BY wt.name"#,
         )
         .bind(pid)
@@ -464,7 +465,7 @@ pub async fn create_template(
 
     let template_id = Uuid::new_v4();
     let template = sqlx::query_as::<_, WorkflowTemplate>(
-        r#"INSERT INTO workflow_templates (id, aid, name, description, category, tags, is_public, surface_id)
+        r#"INSERT INTO workflow_templates (id, tenant_id, name, description, category, tags, is_public, surface_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING *"#,
     )
@@ -507,7 +508,7 @@ pub async fn get_template(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let template = sqlx::query_as::<_, WorkflowTemplate>(
-        "SELECT * FROM workflow_templates WHERE id = $1 AND aid = $2",
+        "SELECT * FROM workflow_templates WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -534,7 +535,7 @@ pub async fn update_template(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let existing = sqlx::query_as::<_, WorkflowTemplate>(
-        "SELECT * FROM workflow_templates WHERE id = $1 AND aid = $2",
+        "SELECT * FROM workflow_templates WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -588,7 +589,7 @@ pub async fn delete_template(
 ) -> ApiResult<impl IntoResponse> {
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
-    let result = sqlx::query("DELETE FROM workflow_templates WHERE id = $1 AND aid = $2")
+    let result = sqlx::query("DELETE FROM workflow_templates WHERE id = $1 AND tenant_id = $2")
         .bind(id)
         .bind(aid)
         .execute(&state.db)
@@ -615,7 +616,7 @@ pub async fn install_template_as_workflow(
 
     // Fetch template
     let template = sqlx::query_as::<_, WorkflowTemplate>(
-        "SELECT * FROM workflow_templates WHERE id = $1 AND (aid = $2 OR is_public = true)",
+        "SELECT * FROM workflow_templates WHERE id = $1 AND (tenant_id = $2 OR is_public = true)",
     )
     .bind(id)
     .bind(aid)
@@ -689,7 +690,7 @@ pub async fn install_template_as_workflow(
 
     // Create the workflow
     let workflow = sqlx::query_as::<_, crate::models::workflow::Workflow>(
-        r#"INSERT INTO workflows (id, aid, name, description, category, tags, surface_id)
+        r#"INSERT INTO workflows (id, tenant_id, name, description, category, tags, surface_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7)
            RETURNING *"#,
     )
@@ -769,7 +770,7 @@ pub async fn export_template(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let template = sqlx::query_as::<_, WorkflowTemplate>(
-        "SELECT * FROM workflow_templates WHERE id = $1 AND (aid = $2 OR is_public = true)",
+        "SELECT * FROM workflow_templates WHERE id = $1 AND (tenant_id = $2 OR is_public = true)",
     )
     .bind(id)
     .bind(aid)
@@ -864,7 +865,7 @@ pub(crate) async fn import_template_as(
 
     let template_id = Uuid::new_v4();
     let template = sqlx::query_as::<_, WorkflowTemplate>(
-        r#"INSERT INTO workflow_templates (id, aid, name, description, category, tags, is_public, surface_id)
+        r#"INSERT INTO workflow_templates (id, tenant_id, name, description, category, tags, is_public, surface_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING *"#,
     )

@@ -518,13 +518,14 @@ pub async fn update_message(
     // of this account. A former teammate's row is refused, so a removal cannot be undone by
     // assigning work to somebody who can no longer sign in.
     if let Some(Some(user_id)) = req.assigned_user_id {
-        let member: Option<(Uuid,)> =
-            sqlx::query_as("SELECT id FROM users WHERE id = $1 AND aid = $2 AND is_active = true")
-                .bind(user_id)
-                .bind(tenant_id)
-                .fetch_optional(&state.db)
-                .await
-                .map_err(AppError::Database)?;
+        let member: Option<(Uuid,)> = sqlx::query_as(
+            "SELECT id FROM users WHERE id = $1 AND tenant_id = $2 AND is_active = true",
+        )
+        .bind(user_id)
+        .bind(tenant_id)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(AppError::Database)?;
         if member.is_none() {
             return Err(AppError::Validation(
                 "That person is not a member of this account.".into(),
@@ -1067,7 +1068,7 @@ pub async fn list_members(
                   COALESCE(NULLIF(btrim(name), ''), email) AS display_name,
                   email, role
              FROM users
-            WHERE aid = $1 AND is_active = true
+            WHERE tenant_id = $1 AND is_active = true
             ORDER BY display_name"#,
     )
     .bind(tenant_id)

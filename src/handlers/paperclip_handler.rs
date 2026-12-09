@@ -37,7 +37,7 @@ pub async fn workspace_dashboard(
             .map_err(|_| AppError::BadRequest("Invalid workspace_id".into()))?;
         // Verify ownership
         let owned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND aid = $2)",
+            "SELECT EXISTS(SELECT 1 FROM portfolio_companies WHERE id = $1 AND tenant_id = $2)",
         )
         .bind(ws_uuid)
         .bind(aid)
@@ -63,7 +63,7 @@ pub async fn workspace_dashboard(
             r#"SELECT wi.id, w.name, wi.status, wi.started_at::text, COALESCE(wi.updated_at, wi.started_at)::text
                FROM workflow_instances wi
                JOIN workflows w ON w.id = wi.workflow_id
-               WHERE wi.aid = $1 AND wi.portfolio_company_id = $2
+               WHERE wi.tenant_id = $1 AND wi.portfolio_company_id = $2
                  AND wi.status IN ('running', 'in_progress', 'pending') AND COALESCE(wi.started_at, wi.created_at) > NOW() - make_interval(days => $3)
                ORDER BY COALESCE(wi.started_at, wi.created_at) DESC LIMIT $4"#
         )
@@ -84,7 +84,7 @@ pub async fn workspace_dashboard(
             r#"SELECT wi.id, w.name, wi.status, wi.started_at::text, COALESCE(wi.updated_at, wi.started_at)::text
                FROM workflow_instances wi
                JOIN workflows w ON w.id = wi.workflow_id
-               WHERE wi.aid = $1
+               WHERE wi.tenant_id = $1
                  AND wi.status IN ('running', 'in_progress', 'pending') AND COALESCE(wi.started_at, wi.created_at) > NOW() - make_interval(days => $2)
                ORDER BY COALESCE(wi.started_at, wi.created_at) DESC LIMIT $3"#
         )
@@ -99,7 +99,7 @@ pub async fn workspace_dashboard(
     // Automation stats
     let total_automations: i64 = if let Some(ws_id) = ws_filter {
         sqlx::query_scalar(
-            "SELECT COUNT(*) FROM automations WHERE aid = $1 AND portfolio_company_id = $2",
+            "SELECT COUNT(*) FROM automations WHERE tenant_id = $1 AND portfolio_company_id = $2",
         )
         .bind(aid)
         .bind(ws_id)
@@ -107,7 +107,7 @@ pub async fn workspace_dashboard(
         .await
         .unwrap_or(0)
     } else {
-        sqlx::query_scalar("SELECT COUNT(*) FROM automations WHERE aid = $1")
+        sqlx::query_scalar("SELECT COUNT(*) FROM automations WHERE tenant_id = $1")
             .bind(aid)
             .fetch_one(&s.db)
             .await
@@ -148,7 +148,7 @@ pub async fn activity_timeline(
                       wi.started_at::text, wi.status as description
                FROM workflow_instances wi
                JOIN workflows w ON w.id = wi.workflow_id
-               WHERE wi.aid = $1 AND wi.portfolio_company_id = $2
+               WHERE wi.tenant_id = $1 AND wi.portfolio_company_id = $2
                  AND COALESCE(wi.started_at, wi.created_at) > NOW() - make_interval(days => $3)
                ORDER BY COALESCE(wi.started_at, wi.created_at) DESC LIMIT $4"#,
         )
@@ -170,7 +170,7 @@ pub async fn activity_timeline(
                       wi.started_at::text, wi.status as description
                FROM workflow_instances wi
                JOIN workflows w ON w.id = wi.workflow_id
-               WHERE wi.aid = $1
+               WHERE wi.tenant_id = $1
                  AND COALESCE(wi.started_at, wi.created_at) > NOW() - make_interval(days => $2)
                ORDER BY COALESCE(wi.started_at, wi.created_at) DESC LIMIT $3"#,
         )

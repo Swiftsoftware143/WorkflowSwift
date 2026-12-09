@@ -374,7 +374,7 @@ pub async fn create_account(
     // t_10b8fba6): inside a transaction a swallowed error ABORTS the unit anyway and only surfaces
     // later as an opaque failure at COMMIT, so the real error is propagated here instead.
     for tag_name in ["active", "archived", "priority"] {
-        sqlx::query("INSERT INTO tags (id, aid, name) VALUES ($1, $2, $3)")
+        sqlx::query("INSERT INTO tags (id, tenant_id, name) VALUES ($1, $2, $3)")
             .bind(Uuid::new_v4())
             .bind(account_id)
             .bind(tag_name)
@@ -399,7 +399,7 @@ pub async fn create_account(
     // literal here would leave the arm unreachable and silently keep the 500 — verified against
     // `pg_constraint` on 2026-10-12.)
     sqlx::query(
-        r#"INSERT INTO users (id, aid, email, password_hash, name, role, is_active, created_at, updated_at)
+        r#"INSERT INTO users (id, tenant_id, email, password_hash, name, role, is_active, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5, $6, true, $7, $7)"#,
     )
     .bind(user_id)
@@ -437,7 +437,7 @@ pub async fn create_account(
 
     if let Some(pid) = plan_id {
         sqlx::query(
-            r#"INSERT INTO account_plans (aid, plan_id, status, started_at)
+            r#"INSERT INTO account_plans (tenant_id, plan_id, status, started_at)
                VALUES ($1, $2, 'active', NOW())"#,
         )
         .bind(account_id)
@@ -485,7 +485,7 @@ pub async fn create_account(
         let did = Uuid::new_v4();
         let dashboard_name = format!("{} Dashboard", industry_name);
         sqlx::query(
-            r#"INSERT INTO dashboards (id, aid, name, description)
+            r#"INSERT INTO dashboards (id, tenant_id, name, description)
                VALUES ($1, $2, $3, $4)"#,
         )
         .bind(did)
@@ -497,9 +497,9 @@ pub async fn create_account(
 
         // Also register in account_industries (for multi-industry support).
         sqlx::query(
-            r#"INSERT INTO account_industries (aid, industry_slug, dashboard_id)
+            r#"INSERT INTO account_industries (tenant_id, industry_slug, dashboard_id)
                VALUES ($1, $2, $3)
-               ON CONFLICT (aid, industry_slug) DO NOTHING"#,
+               ON CONFLICT (tenant_id, industry_slug) DO NOTHING"#,
         )
         .bind(account_id)
         .bind(industry_slug)

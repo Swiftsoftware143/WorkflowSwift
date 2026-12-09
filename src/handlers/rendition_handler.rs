@@ -183,7 +183,7 @@ pub(crate) async fn create_rendition_as(
 
     let rendition = sqlx::query_as::<_, AccountRendition>(
         r#"INSERT INTO account_renditions
-           (id, aid, user_id, workflow_id, instance_id, step_type, step_name,
+           (id, tenant_id, user_id, workflow_id, instance_id, step_type, step_name,
             provider, provider_asset_id, provider_asset_url,
             preview_url, thumbnail_url, asset_type,
             provider_category, sort_order, parent_rendition_id,
@@ -226,70 +226,70 @@ pub(crate) async fn create_rendition_as(
 // workflow_id, instance_id, search). The unit test at the bottom of this file asserts every entry
 // is byte-identical to what the old builder produced for that mask.
 static RENDITION_SQL: [&str; 64] = [
-    "SELECT * FROM account_renditions WHERE aid = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND workflow_id = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND instance_id = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND workflow_id = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND instance_id = $6 ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND (provider ILIKE $2 OR provider_asset_id ILIKE $2 OR step_name ILIKE $2) ORDER BY created_at DESC LIMIT $3 OFFSET $4",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND workflow_id = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND instance_id = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND workflow_id = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND status = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
-    "SELECT * FROM account_renditions WHERE aid = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND instance_id = $6 AND (provider ILIKE $7 OR provider_asset_id ILIKE $7 OR step_name ILIKE $7) ORDER BY created_at DESC LIMIT $8 OFFSET $9",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND workflow_id = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND workflow_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND instance_id = $2 ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND workflow_id = $2 AND instance_id = $3 ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND workflow_id = $3 AND instance_id = $4 ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND instance_id = $6 ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND (provider ILIKE $2 OR provider_asset_id ILIKE $2 OR step_name ILIKE $2) ORDER BY created_at DESC LIMIT $3 OFFSET $4",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND workflow_id = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND workflow_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND instance_id = $2 AND (provider ILIKE $3 OR provider_asset_id ILIKE $3 OR step_name ILIKE $3) ORDER BY created_at DESC LIMIT $4 OFFSET $5",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND workflow_id = $2 AND instance_id = $3 AND (provider ILIKE $4 OR provider_asset_id ILIKE $4 OR step_name ILIKE $4) ORDER BY created_at DESC LIMIT $5 OFFSET $6",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND status = $2 AND workflow_id = $3 AND instance_id = $4 AND (provider ILIKE $5 OR provider_asset_id ILIKE $5 OR step_name ILIKE $5) ORDER BY created_at DESC LIMIT $6 OFFSET $7",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND asset_type = $2 AND status = $3 AND workflow_id = $4 AND instance_id = $5 AND (provider ILIKE $6 OR provider_asset_id ILIKE $6 OR step_name ILIKE $6) ORDER BY created_at DESC LIMIT $7 OFFSET $8",
+    "SELECT * FROM account_renditions WHERE tenant_id = $1 AND provider = $2 AND asset_type = $3 AND status = $4 AND workflow_id = $5 AND instance_id = $6 AND (provider ILIKE $7 OR provider_asset_id ILIKE $7 OR step_name ILIKE $7) ORDER BY created_at DESC LIMIT $8 OFFSET $9",
 ];
 
 /// GET /api/v1/renditions
@@ -340,11 +340,12 @@ pub async fn list_renditions(
     let renditions = query_builder.fetch_all(&state.db).await?;
 
     // Count total
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM account_renditions WHERE aid = $1")
-        .bind(aid)
-        .fetch_one(&state.db)
-        .await
-        .unwrap_or(0);
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM account_renditions WHERE tenant_id = $1")
+            .bind(aid)
+            .fetch_one(&state.db)
+            .await
+            .unwrap_or(0);
 
     Ok(Json(json!({
         "renditions": renditions,
@@ -364,7 +365,7 @@ pub async fn get_rendition(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let rendition = sqlx::query_as::<_, AccountRendition>(
-        "SELECT * FROM account_renditions WHERE id = $1 AND aid = $2",
+        "SELECT * FROM account_renditions WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -386,7 +387,7 @@ pub async fn update_rendition(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let existing = sqlx::query_as::<_, AccountRendition>(
-        "SELECT * FROM account_renditions WHERE id = $1 AND aid = $2",
+        "SELECT * FROM account_renditions WHERE id = $1 AND tenant_id = $2",
     )
     .bind(id)
     .bind(aid)
@@ -406,7 +407,7 @@ pub async fn update_rendition(
            SET preview_url = $1, thumbnail_url = $2, status = $3,
                retention_expires_at = $4, sort_order = $5,
                metadata = $6, updated_at = NOW()
-           WHERE id = $7 AND aid = $8
+           WHERE id = $7 AND tenant_id = $8
            RETURNING *"#,
     )
     .bind(&preview_url)
@@ -434,7 +435,7 @@ pub async fn delete_rendition(
 
     // Soft-delete: set status to expired
     let result = sqlx::query(
-        "UPDATE account_renditions SET status = 'expired', updated_at = NOW() WHERE id = $1 AND aid = $2"
+        "UPDATE account_renditions SET status = 'expired', updated_at = NOW() WHERE id = $1 AND tenant_id = $2"
     )
     .bind(id)
     .bind(aid)
@@ -459,7 +460,7 @@ pub async fn purge_expired_renditions(
     let result = sqlx::query(
         "UPDATE account_renditions
          SET status = 'purged', updated_at = NOW()
-         WHERE aid = $1
+         WHERE tenant_id = $1
            AND status = 'active'
            AND retention_expires_at IS NOT NULL
            AND retention_expires_at < NOW()",
@@ -486,7 +487,7 @@ pub async fn rendition_summary(
     let by_type = sqlx::query(
         r#"SELECT asset_type, COUNT(*) as count
            FROM account_renditions
-           WHERE aid = $1 AND status = 'active'
+           WHERE tenant_id = $1 AND status = 'active'
            GROUP BY asset_type
            ORDER BY count DESC"#,
     )
@@ -509,7 +510,7 @@ pub async fn rendition_summary(
     let by_provider = sqlx::query(
         r#"SELECT provider, provider_category, COUNT(*) as count
            FROM account_renditions
-           WHERE aid = $1 AND status = 'active'
+           WHERE tenant_id = $1 AND status = 'active'
            GROUP BY provider, provider_category
            ORDER BY count DESC"#,
     )
@@ -531,7 +532,7 @@ pub async fn rendition_summary(
 
     // Total active count
     let total_active: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM account_renditions WHERE aid = $1 AND status = 'active'",
+        "SELECT COUNT(*) FROM account_renditions WHERE tenant_id = $1 AND status = 'active'",
     )
     .bind(aid)
     .fetch_one(&state.db)
@@ -541,7 +542,7 @@ pub async fn rendition_summary(
     // Count expiring soon (within 7 days)
     let expiring_soon: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM account_renditions
-         WHERE aid = $1 AND status = 'active'
+         WHERE tenant_id = $1 AND status = 'active'
            AND retention_expires_at IS NOT NULL
            AND retention_expires_at < NOW() + INTERVAL '7 days'",
     )
@@ -569,7 +570,7 @@ pub async fn list_workflow_renditions(
 
     let renditions = sqlx::query_as::<_, AccountRendition>(
         "SELECT * FROM account_renditions
-         WHERE aid = $1 AND workflow_id = $2 AND status = 'active'
+         WHERE tenant_id = $1 AND workflow_id = $2 AND status = 'active'
          ORDER BY sort_order ASC, created_at ASC",
     )
     .bind(aid)
@@ -621,7 +622,7 @@ pub(crate) async fn create_stitch_group_as(
     // Create the parent rendition
     sqlx::query(
         r#"INSERT INTO account_renditions
-           (id, aid, user_id, step_type, step_name, provider, provider_asset_id,
+           (id, tenant_id, user_id, step_type, step_name, provider, provider_asset_id,
             provider_asset_url, asset_type, status, metadata)
            VALUES ($1, $2, $3, 'stitch_group', $4, 'workflowswift', 'stitch-' || $1::text,
                    '', 'other', 'active', $5)"#,
@@ -638,7 +639,7 @@ pub(crate) async fn create_stitch_group_as(
     for child_id in child_ids {
         if let Some(cid) = child_id.as_str().and_then(|s| Uuid::parse_str(s).ok()) {
             let _ = sqlx::query(
-                "UPDATE account_renditions SET parent_rendition_id = $1 WHERE id = $2 AND aid = $3",
+                "UPDATE account_renditions SET parent_rendition_id = $1 WHERE id = $2 AND tenant_id = $3",
             )
             .bind(parent_id)
             .bind(cid)
@@ -666,7 +667,7 @@ mod t15a04e9d_rendition_sql_tests {
     /// The statement the previous builder started from. Held as a `const` so this TEST-ONLY oracle
     /// is not itself reported by the widened gate rule as a run-time-built statement: its text is
     /// only compared, never sent to a database.
-    const ORACLE_BASE: &str = "SELECT * FROM account_renditions WHERE aid = $1";
+    const ORACLE_BASE: &str = "SELECT * FROM account_renditions WHERE tenant_id = $1";
 
     /// The previous builder, kept here verbatim as the reference oracle.
     fn reference_sql(present: [bool; 6]) -> String {

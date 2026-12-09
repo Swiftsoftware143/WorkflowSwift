@@ -57,7 +57,7 @@ pub async fn list_users(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let users = sqlx::query_as::<_, User>(
-        "SELECT id, aid, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE aid = $1 ORDER BY name ASC",
+        "SELECT id, tenant_id, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE tenant_id = $1 ORDER BY name ASC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -92,7 +92,7 @@ pub async fn list_team_members(
     let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
 
     let users = sqlx::query_as::<_, User>(
-        "SELECT id, aid, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE aid = $1 AND role = 'team_member' ORDER BY name ASC",
+        "SELECT id, tenant_id, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE tenant_id = $1 AND role = 'team_member' ORDER BY name ASC",
     )
     .bind(aid)
     .fetch_all(&state.db)
@@ -201,7 +201,7 @@ pub async fn invite_user(
 
     let user_id = Uuid::new_v4();
     sqlx::query(
-        r#"INSERT INTO users (id, aid, email, password_hash, name, role, is_active, permissions)
+        r#"INSERT INTO users (id, tenant_id, email, password_hash, name, role, is_active, permissions)
            VALUES ($1, $2, $3, $4, $5, $6, true, $7::jsonb)"#,
     )
     .bind(user_id)
@@ -304,7 +304,7 @@ pub async fn remove_user(
     let caller_is_super = claims.perm_is_super_admin.unwrap_or(false);
     require_tenant_admin(&claims)?;
     let user = sqlx::query_as::<_, User>(
-        "SELECT id, aid, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
+        "SELECT id, tenant_id, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -396,7 +396,7 @@ pub async fn update_user_permissions(
 
     // Find the user
     let user = sqlx::query_as::<_, User>(
-        "SELECT id, aid, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
+        "SELECT id, tenant_id, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -458,7 +458,7 @@ pub async fn set_user_role(
     };
 
     let user = sqlx::query_as::<_, User>(
-        "SELECT id, aid, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
+        "SELECT id, tenant_id, email, password_hash, name, role, is_active, last_login_at, created_at, updated_at, perm_is_super_admin, permissions FROM users WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
