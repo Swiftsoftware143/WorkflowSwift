@@ -116,6 +116,50 @@ async fn main() {
 
     let config = config::AppConfig::from_env();
 
+    // -- DEPLOY GATE: prove the ROUTER GRAPH with NO database (kanban t_c69629b9) ---
+    //   workflowswift-api check-routes
+    //
+    // An overlapping mount compiles clean and panics while axum CONSTRUCTS the router
+    // ("Overlapping method route. Handler for PATCH /... already exists") -- the container then
+    // restart-loops and answers 502 with every cargo gate green. This mode builds the exact graph
+    // the server would serve and exits: no listener, no background worker, no outbound tick, NO
+    // QUERY. It sits BEFORE the first `db::connect*` and before `run_migrations`, and builds the
+    // state through `AppState::dbfree_for_route_proof` (lazy pools that dial nothing), so a probe
+    // run can NEVER advance the live schema the way the 2026-12-09 boot did.
+    // `rules/bootproof/workflowswift.sh` carries `# BOOTPROOF-CONTRACT: dbfree` and proves it with
+    // `DATABASE_URL` pointed at an unreachable endpoint.
+    if std::env::args().nth(1).as_deref() == Some("check-routes") {
+        // POSITIVE CONTROL, on demand: mount the same path+method TWICE in a throwaway router and
+        // let axum refuse it. `rules/bootproof/<app>.sh` runs this first and requires a NON-ZERO
+        // exit: if axum ever stopped panicking on an overlap, the real-graph check below would be a
+        // vacuous green. Nothing reaches here without the explicit flag, so the server path is
+        // untouched.
+        if std::env::args().any(|a| a == "--self-test-overlap") {
+            let _overlap = axum::Router::<()>::new()
+                .route(
+                    "/bootproof-selftest/{id}",
+                    axum::routing::patch(|| async { "a" }),
+                )
+                .route(
+                    "/bootproof-selftest/{id}",
+                    axum::routing::patch(|| async { "b" }),
+                );
+            println!("SELFTEST-DID-NOT-PANIC");
+            std::process::exit(0);
+        }
+        // THE REAL GRAPH of the artifact about to be baked, built from a state that cannot reach
+        // a socket: lazy pools (no dial until acquired, and nothing is acquired), run under the
+        // synthetic install tenant (`Uuid::nil()`). A panic here is an unwind out of `main`, so the
+        // process exits non-zero with the overlap on stderr -- what step 0f refuses.
+        let proof_state = AppState::dbfree_for_route_proof(&config);
+        let _graph = db::tenant_scope(uuid::Uuid::nil(), async {
+            routes::create_router(proof_state)
+        })
+        .await;
+        println!("ROUTES-OK");
+        std::process::exit(0);
+    }
+
     // ARCHITECTURE D4 (PART B step 3): the OWNING role (`MIGRATION_DATABASE_URL`) runs the
     // migration runner and the boot DDL guards, and nothing else. Customer queries run as the
     // non-owner app role (`DATABASE_URL`), which owns no table and cannot run DDL — so the RLS

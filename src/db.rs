@@ -195,6 +195,22 @@ pub async fn verify_tenant_isolation(runtime_role: &str, owner_pool: &PgPool) {
     );
 }
 
+/// The same pool SHAPE as [`connect`] (both scope hooks), built LAZILY (kanban t_c69629b9): sqlx
+/// dials no server until the first acquire, so the route proof can construct the app state with an
+/// UNREACHABLE `DATABASE_URL` and still exercise the exact pool configuration the server runs (same
+/// connect options, same per-checkout tenant scope hooks). Used only by `AppState::dbfree_for_route_proof`.
+pub fn lazy_pool(database_url: &str, max_connections: u32) -> PgPool {
+    let options: PgConnectOptions = database_url.parse().expect("Invalid DATABASE_URL format");
+    PgPoolOptions::new()
+        .min_connections(0)
+        .max_connections(max_connections.max(1))
+        .after_connect(|conn, _meta| Box::pin(async move { apply_scope(conn).await }))
+        .before_acquire(|conn, _meta| {
+            Box::pin(async move { apply_scope(conn).await.map(|()| true) })
+        })
+        .connect_lazy_with(options)
+}
+
 pub async fn connect(database_url: &str, min_connections: u32, max_connections: u32) -> PgPool {
     let options: PgConnectOptions = database_url.parse().expect("Invalid DATABASE_URL format");
 
