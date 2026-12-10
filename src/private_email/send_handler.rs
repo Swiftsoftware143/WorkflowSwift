@@ -9,6 +9,27 @@ use crate::auth::models::Claims;
 use crate::error::{ApiResult, AppError};
 use crate::state::AppState;
 
+/// The first recipient address (`to`, `cc` or `bcc`) that is a fleet-harness / reserved address the
+/// relay must never be handed, as `(address, harness_domain)`. A real address — and the local SMTP
+/// sink (`*.local` / `localhost`, which the content harnesses need) — returns `None`.
+///
+/// Split out of [`deliver`] so the guard's decision is provable without a database (kanban
+/// t_7d41ff19): the predicate must refuse `someone@example.invalid`, `*.test` and the fleet-harness
+/// domains, and must keep `.local` open.
+fn first_harness_recipient<'a>(
+    to: &'a str,
+    cc: &'a [String],
+    bcc: &'a [String],
+) -> Option<(&'a str, &'static str)> {
+    let mut recipients: Vec<&str> = Vec::with_capacity(1 + cc.len() + bcc.len());
+    recipients.push(to);
+    recipients.extend(cc.iter().map(String::as_str));
+    recipients.extend(bcc.iter().map(String::as_str));
+    recipients
+        .iter()
+        .find_map(|a| crate::security::probe_addr::harness_domain(a).map(|d| (*a, d)))
+}
+
 /// The ONE place mail leaves this account.
 ///
 /// Every sender funnels here — `POST /send`, the reply arm of the inbox, and (later) automation —
@@ -28,6 +49,25 @@ pub async fn deliver(
     in_reply_to: Option<&str>,
     include_signature: bool,
 ) -> Result<Option<String>, AppError> {
+    // ── RECIPIENT GUARD — a placeholder / fleet-harness address never reaches the relay ─────────
+    // (kanban t_7d41ff19). The normal mail path (`email::send_email`) already withholds
+    // harness/reserved addresses; this private composer had no guard, so a person could address
+    // someone@example.invalid, *.test or a fleet harness domain and the relay would accept it — a
+    // 550 hard-bounce charged against the sending domain every company shares. Every recipient the
+    // composer can name (`to`, `cc`, `bcc`) is checked before any provider call; `.local` /
+    // `localhost` deliberately stay OPEN so the local SMTP sink harness can still read a message
+    // off the wire.
+    if let Some((addr, domain)) = first_harness_recipient(to, cc, bcc) {
+        tracing::info!(
+            to = %addr,
+            domain = %domain,
+            "private-email send refused: recipient is a fleet harness address"
+        );
+        return Err(AppError::BadRequest(
+            "that address cannot receive mail — nothing was sent".into(),
+        ));
+    }
+
     let mailbox = sqlx::query_as::<_, PrivateEmailBox>(
         "SELECT * FROM private_email_boxes WHERE tenant_id = $1 AND email_address = $2 AND status = 'active'",
     )
@@ -473,4 +513,58 @@ fn html_to_text(html: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'");
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod recipient_guard_tests {
+    use super::first_harness_recipient;
+
+    fn none() -> Vec<String> {
+        Vec::new()
+    }
+
+    #[test]
+    fn a_placeholder_recipient_is_refused() {
+        // RFC 2606 / 6761 reserved names and the fleet-harness domains, exactly the shapes the
+        // composer can hand the relay (kanban t_7d41ff19).
+        assert_eq!(
+            first_harness_recipient("someone@example.invalid", &none(), &none())
+                .map(|(a, d)| (a, d)),
+            Some(("someone@example.invalid", "example.invalid"))
+        );
+        assert!(first_harness_recipient("x@thing.test", &none(), &none()).is_some());
+        assert!(first_harness_recipient("x@swiftsoftware.dev", &none(), &none()).is_some());
+    }
+
+    #[test]
+    fn a_harness_recipient_in_cc_or_bcc_is_refused_too() {
+        let cc = vec![
+            "innocent@customer.com".to_string(),
+            "bad@example.invalid".to_string(),
+        ];
+        assert_eq!(
+            first_harness_recipient("good@customer.com", &cc, &none()).map(|(a, _)| a),
+            Some("bad@example.invalid")
+        );
+        let bcc = vec!["hidden@example.net".to_string()];
+        assert_eq!(
+            first_harness_recipient("good@customer.com", &none(), &bcc).map(|(a, _)| a),
+            Some("hidden@example.net")
+        );
+    }
+
+    #[test]
+    fn a_real_recipient_is_still_sent() {
+        assert!(first_harness_recipient("owner@their-business.com", &none(), &none()).is_none());
+        assert!(first_harness_recipient("buyer@gmail.com", &none(), &none()).is_none());
+    }
+
+    #[test]
+    fn the_local_sink_stays_open() {
+        // The local SMTP sink harness signs up as `cr1sink…@probe.local` — a deliberate exception
+        // the guard must NOT close, or the only content harness that can read a send off the wire
+        // would be deleted.
+        assert!(first_harness_recipient("cr1sinkdeadbeef@probe.local", &none(), &none()).is_none());
+        assert!(first_harness_recipient("x@localhost", &none(), &none()).is_none());
+    }
 }
