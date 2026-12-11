@@ -1,7 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="WorkflowSwift">
-  <rect x="0" y="0" width="32" height="32" rx="7" fill="#DC2626"/>
-  <polyline points="6.5,21.5 12.5,14.5 17.5,19 25.5,8.5"
-            fill="none" stroke="#FFFFFF" stroke-width="3.2"
-            stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="25.5" cy="8.5" r="2.2" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#16181D"/>
+<g transform="translate(-43.04,-18.52) scale(1.36459)"><g transform="translate(40 40) scale(1)">
+<g transform="translate(0 0)">
+  <!-- continuous rounded loop band -->
+  <path fill="#0EA5E9" fill-rule="evenodd" d="
+    M160 38
+    C226 38 282 87 292 151
+    C302 218 256 278 193 291
+    C126 305 61 266 42 204
+    C23 141 59 76 119 49
+    L133 79
+    C87 100 61 149 75 194
+    C89 241 139 269 187 258
+    C235 248 268 204 260 155
+    C252 107 210 73 160 73 Z"/>
+  <!-- indigo transition segment at upper-right -->
+  <path fill="#6366F1" d="M160 38 C218 38 268 75 287 126 L255 138 C240 100 203 73 160 73 Z"/>
+  <!-- three filled nodes -->
+  <circle cx="160" cy="55" r="27" fill="#0EA5E9"/>
+  <circle cx="273" cy="171" r="27" fill="#6366F1"/>
+  <circle cx="91" cy="247" r="27" fill="#0EA5E9"/>
+  <!-- rose arrowhead, only rose accent -->
+  <path fill="#FB7185" d="M279 108 L321 126 L285 155 Z"/>
+</g>
+</g></g>
 </svg>
