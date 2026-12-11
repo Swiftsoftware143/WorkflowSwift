@@ -141,7 +141,7 @@
   }
 
 /* Phone: nothing on this page may widen the document (measured 2026-10-22, real Chromium at 390 px).
-   A route/merge-field table laid out wider than the column, and one long migration filename in
+   A route/merge-field table laid out wider than the column, and one long  filename in
    inline <code>, each pushed the whole guide sideways (measured 420-917 px of document width).
    The table now scrolls inside its own box and a long token wraps, so the page itself stays 100%. */
 @media (max-width: 768px) {
@@ -213,14 +213,11 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
     </header>
     <div class="content-area">
       <h1>WorkflowSwift — Admin Guide</h1>
-      <p class="lead">Audience: the <strong>super admin</strong> (the platform operator). Everything under <code>/api/v1/admin/*</code>
-      requires a super-admin JWT — <code>perm_is_super_admin</code> is checked at the API, so a tenant admin or
-      member gets <code>403</code>, not a hidden button. The payment-provider surface sits <strong>outside</strong> that prefix
-      and requires the <strong>same flag</strong> — <code>GET</code>/<code>POST /api/v1/payment-providers</code> and
-      <code>DELETE /api/v1/payment-providers/{provider_type}</code> — because reading this install's payment
-      configuration is as sensitive as changing it: the list carries the publishable keys, the test/live mode and
-      each provider's settings (never a secret value).</p>
-      <p>Base: <code>https://workflowswift.com/api/v1</code> · Health: <code>GET /api/v1/health</code> (public).</p>
+      <p class="lead">Audience: the <strong>super admin</strong> (the platform operator). Everything in the
+      Admin area is reachable only by a super admin — a tenant admin or member is refused, not shown a
+      hidden button. Payment-provider settings sit apart from the rest, and reading them is treated as
+      carefully as changing them: the list carries the publishable keys, the test/live mode and each
+      provider's settings, but never a secret value.</p>
       <h2 id="plan-limits-settable-and-enforced">Plan limits — settable AND enforced</h2>
 <p><strong>Payment link (optional).</strong> Each plan form in this console carries a
 Payment link box. Paste the checkout address your payment provider gives you for that price
@@ -228,8 +225,8 @@ Payment link box. Paste the checkout address your payment provider gives you for
 Leave the box empty when the plan is free, or when you take payment some other way — the
 plan then behaves exactly as it did before. The link is stored with the plan and is never used
 to charge anyone: it only decides <em>where the buyer is sent</em>.</p>
-<p><strong>The buyer's own screen asks the till first.</strong> Plans &amp; Credits asks
-<code>GET /api/v1/checkout/status</code> before it offers anything: when a provider key is armed, or
+<p><strong>The buyer's own screen asks the till first.</strong> Plans &amp; Credits checks first
+whether a payment provider is armed, or
 any plan carries a usable payment link, each paid plan shows <strong>Buy this plan</strong>. Pressing it
 opens the payment page and files the same plan request in your queue at the same moment, so a sale
 that does not complete is still in front of you. On an installation with neither, the button reads
@@ -276,9 +273,9 @@ when it is set.</p>
       one &mdash; so a tier that grants unlimited can say so without SQL. Whatever you set here is what the
       gate enforces: once an account holds its allowance, adding one more industry is refused and the
       customer is told to upgrade.</p>
-      <p><strong>Retired keys (kanban t_1aa78926).</strong> <code>csv_export</code>, <code>webhook_export</code> and <code>google_sheets</code> used to be
+      <p><strong>Retired keys ().</strong> <code>csv_export</code>, <code>webhook_export</code> and <code>google_sheets</code> used to be
       settable per plan and are gone — from <code>plan_tiers.features</code>, from the plan payloads and from
-      <code>src/features.rs::BOOLEAN_FLAG_KEYS</code> (migration <code>074_retire_export_entitlements.sql</code>). All three were
+       (). All three were
       <code>true</code> on every plan including Free and <strong>no code path in the crate honoured any of them</strong>:
       there was no CSV writer, no export contract to gate, and no Google credential, OAuth flow,
       provider preset or destination row. A plan that advertises an entitlement the app cannot deliver is
@@ -287,16 +284,16 @@ when it is set.</p>
       (see <a href="#run-history-csv">Run history as a CSV</a> below). The three plan keys stay retired,
       because that download is not an entitlement: it is switched on for every account whatever its
       tier, so there is no flag to sell and no gate to enforce.</p>
-      <p><strong>Retired keys (kanban t_413b4aab).</strong> <code>custom_branding</code>, <code>audit_logs</code> and <code>custom_reports</code> are gone
-      the same way (migration <code>075_retire_unbacked_plan_flags.sql</code>). They were off on Free but on from a
+      <p><strong>Retired keys ().</strong> <code>custom_branding</code>, <code>audit_logs</code> and <code>custom_reports</code> are gone
+      the same way (). They were off on Free but on from a
       paid tier up, and each named a software capability the crate does not have:</p>
       <ul>
       <li><code>custom_branding</code> — the <code>accounts</code> branding columns (<code>logo_url</code>, <code>branding_name</code>,
         <code>primary_color</code>, <code>accent_color</code>) have no writer, no reader and no renderer, and this app has no
         per-tenant public page to white-label in the first place. <strong>The columns themselves were then
-        dropped</strong> (<code>077_drop_account_branding_columns.sql</code>, kanban t_731bf864), together with the equally
+        dropped</strong> (<code></code>, ), together with the equally
         unused <code>custom_domain</code>; they had 0 non-null values across all 8 accounts.
-        <br><strong>Not to be confused with per-account email branding</strong> (kanban t_c3cfe7ba), which is live:
+        <br><strong>Not to be confused with per-account email branding</strong> (), which is live:
         the screen shows <strong>what your recipients see</strong> &mdash; the header block the app builds
         (<code>Branding::header_html</code>: the logo at most 56&nbsp;px high and 240&nbsp;px wide, otherwise the name in
         20&nbsp;px, then a 3&nbsp;px rule in the brand colour) &mdash; and it follows the fields as you type, so a name or
@@ -304,65 +301,29 @@ when it is set.</p>
         <code>#4f46e5</code>. The screen
         <code>Profile &amp; Account → Email Branding</code> in the console writes <code>brand_name</code> / <code>brand_color</code>
         into the account's <code>settings.email_branding</code> document and stores the logo bytes in <code>account_logos</code>
-        (served by the public <code>GET /api/v1/branding/logo/{account_id}</code>), and <code>src/email.rs</code> applies that
+        (served by a public address), and the app applies that
         header to every transactional send for the account. Only the old account-level white-label columns above were dropped.</li>
       <li><code>audit_logs</code> — the <code>audit_logs</code> table holds <strong>0 rows</strong> and is written by nothing; its only
-        reader (<code>GET /dashboard/activity</code>) was deleted by kanban t_3a8ccd2a.</li>
+        reader (<code>GET /dashboard/activity</code>) was deleted by .</li>
       <li><code>custom_reports</code> — there is no report table, handler, route or console surface anywhere.</li>
       </ul>
       <p>Removing them changed nothing a tenant could receive: no console renders these key names, the
-      tenant console reads <code>GET /api/v1/plans</code> for <strong>name and price only</strong>, and the marketing site never
+      tenant console reads each plan for <strong>name and price only</strong>, and the marketing site never
       names them. Do not re-add one without both the gate that enforces it and the surface that delivers it.</p>
-      <p><strong>Support-tier promises (kanban t_413b4aab) — deliberately NOT gated.</strong> <code>priority_support</code>
+      <p><strong>Support-tier promises () — deliberately NOT gated.</strong> <code>priority_support</code>
       ("Priority email and chat support"), <code>dedicated_support</code> ("Dedicated account manager") and
       <code>sla_guarantee</code> ("Service level agreement guarantee") have <strong>no code path and are not supposed to</strong>:
       their mechanism is the support process, and which tier promises what is a pricing/support-contract
       decision, not an engineering one. They stay in <code>plan_tiers.features</code> and
       <code>plan_feature_definitions</code>, are named here on purpose, and are pinned by the
-      <code>boolean_keys_are_either_gated_or_documented_support_promises</code> test in <code>src/features.rs</code>, so the
+      <code>boolean_keys_are_either_gated_or_documented_support_promises</code> test in , so the
       next "a flag no gate reads" census does not re-flag them. If a future pass wants them <em>removed</em>,
       that is a pricing decision to make first.</p>
       <p><strong>Semantics:</strong> <code>-1</code> or the string <code>"unlimited"</code> means unlimited; <code>0</code> means "not included in this
       plan" (any attempt returns <code>402 Payment Required</code>); any other number is a hard cap and the
       boundary is refused with <code>402</code>. A key that is absent is treated as <em>not configured</em> and allowed.</p>
-      <p><strong>Endpoints:</strong></p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Notes</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/admin/plans</code></td>
-      <td>GET</td>
-      <td>List plan tiers with their limits</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/plans</code></td>
-      <td>POST</td>
-      <td>Create a plan — accepts the limit keys <strong>either at the top level or inside <code>features</code></strong></td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/plans/{id}</code></td>
-      <td>PUT</td>
-      <td>Update a plan — limits are <strong>merged</strong>, so saving one field never wipes the others</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/plans/{id}</code></td>
-      <td>DELETE</td>
-      <td>Delete a plan</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/feature-definitions</code></td>
-      <td>GET</td>
-      <td>The 16 canonical feature keys, their value type, default and category</td>
-      </tr>
-      </tbody>
-      </table>
-      <p><strong>Where enforcement happens:</strong> <code>src/features.rs</code> resolves the account's plan
+
+      <p><strong>Where enforcement happens:</strong>  resolves the account's plan
       (<code>account_plans</code> → <code>accounts.plan_id</code> → the cheapest ACTIVE tier by price,
       <code>price_monthly</code> then <code>name</code> — the free tier — so an account with no
       plan falls back to the free tier rather than being unlimited) and applies
@@ -438,253 +399,13 @@ when it is set.</p>
       </tbody>
       </table>
       <h2 id="accounts-and-tenants">Accounts and tenants</h2>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/admin/accounts</code></td>
-      <td>GET</td>
-      <td>List all accounts (tenants) — customers only: the operator's own portfolio companies are
-      held out unless <code>?include_portfolio=1</code> is sent, and every row then carries
-      <code>is_portfolio</code>. <code>?include_probe=1</code> adds the probe/harness rows the same way.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/create</code></td>
-      <td>POST</td>
-      <td>Create an account</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/{id}</code></td>
-      <td>DELETE</td>
-      <td>Delete the account and its data (cascades). The account's n8n <code>WFS &lt;uuid&gt;</code> workflow mirrors are retired <strong>first</strong>; if they cannot be retired (n8n unreachable or refusing) the whole delete is <strong>refused with 502</strong> — an orphaned mirror is permanent, while a retryable 502 is not.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/bulk-delete</code></td>
-      <td>POST</td>
-      <td>The batch form of the row above (<code>{"ids":[...]}</code>). It answers <strong>per id</strong>
-      — <code>{status, deleted, deleted_ids, failed:[{id,error}]}</code> — so one refused or missing id cannot sink the
-      batch. Three deletes are refused by rule and cannot be forced: the account you are signed in as, a portfolio
-      company (a name/slug carrying <code>swiftimpact</code>/<code>zaarhub</code>/<code>giraudy</code>), and this app's
-      own account (<code>account_slug</code> exactly <code>workflowswift</code>). Same mirror rule as the single
-      delete: an account whose <code>WFS &lt;uuid&gt;</code> mirrors cannot be retired is refused with its reason.
-      Admin &rarr; <strong>Accounts</strong> is the panel: per-row checkbox, select-all header, and one
-      <em>Delete selected</em> button that stays disabled until a row is picked. An account a test run
-      minted is hidden from this panel by default; tick <strong>show probe accounts</strong> beside those
-      buttons to list it wearing its <em>probe</em> badge, <strong>Select probes (N)</strong> ticks exactly
-      those rows, and <strong>Delete selected</strong> retires them (the live canary monitors keep their badge
-      but are never ticked). The switch is the API's <code>/api/v1/admin/accounts?include_probe=1</code>, so
-      rows, badges and the count all come from one listing. The operator's own portfolio companies are
-      held out of this list for the same reason: they are not customers, and with no marker on the row
-      they could not be told apart from one. <strong>Include portfolio companies</strong> beside those
-      buttons brings them back, each wearing a <em>portfolio</em> badge, and the count follows the
-      filter; the API's switch is <code>/api/v1/admin/accounts?include_portfolio=1</code>. Admin &rarr;
-      <strong>Portfolio Companies</strong> is where those companies are actually worked on: every row
-      names the company's OWN account and carries an <strong>Open</strong> button that enters that
-      company's console (it impersonates the company — never the account that owns the portfolio list),
-      and a company with no account behind it reads <strong>No account</strong> instead of offering a
-      button that goes nowhere. The <strong>Plan</strong> column prints the
-      tier the account is held to by its catalogue NAME (<em>Free</em>, <em>Professional</em>) — and when
-      nobody ever put that account on a plan the same cell adds <em>(no plan chosen)</em>, so a tier the
-      app falls back to never reads as one the customer bought. The <strong>Plan</strong> picker on the
-      <em>Users (Tenants)</em> screen prints the same catalogue name, but the value it sends when you
-      press <em>Set plan</em> is the tier's slug, which is what that route takes.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/{id}/active</code></td>
-      <td>PUT</td>
-      <td><strong>Suspend or reactivate one account.</strong> Body <code>{"is_active":false}</code> suspends,
-      <code>{"is_active":true}</code> reactivates; both are idempotent and nothing is deleted. A suspended
-      account is refused on the very next request wherever it presents a credential: a signed-in user is
-      answered <strong>401</strong> on every route, an API key is answered <strong>401</strong> (so the
-      MCP door answers 401 too, with no tool list), and signing in is refused with <em>&ldquo;This account
-      is suspended&rdquo;</em> rather than handing out a token that would fail immediately. Its queued
-      <em>delay</em>/<em>wait</em> workflow steps stop advancing until it is reactivated (the rows stay
-      pending, not failed, so reactivation resumes the queue). The <strong>Active</strong> column on the
-      Accounts table shows the state and the row&rsquo;s <strong>Suspend</strong>/<strong>Reactivate</strong>
-      button is the control. Refused with <strong>403</strong> for the account you are signed in as, a
-      portfolio company, and this app&rsquo;s own workspace &mdash; the same three the delete arm keeps.
-      Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/{id}/resend-credentials</code></td>
-      <td>POST</td>
-      <td><strong>&ldquo;I never got the email and I can&rsquo;t sign in.&rdquo;</strong> When a signup mints an
-      account owner&rsquo;s first password and the mail carrying it never leaves, the account exists but nobody
-      has ever read the password &mdash; and a reset code travels the same mail path that just failed. The app
-      records that state on the user and <code>GET /api/v1/admin/accounts</code> now publishes it per row as
-      <code>owner_credentials_undelivered</code>, so the Accounts table marks that owner with a red
-      <b>no password delivered</b> badge and a <b>send new password</b> button. Pressing it mints a brand-new
-      password, emails it through the same <em>welcome</em> template the signup door uses, clears the badge and
-      ends that account&rsquo;s existing sessions, so the old password stops working immediately. The answer is
-      <code>{id, email, credentials_emailed, withheld, handover_password}</code>: when the address is a reserved
-      test address or the provider refuses the send, <code>credentials_emailed</code> is <code>false</code> and
-      the password comes back in <code>handover_password</code> so the console prints it on screen and you can
-      hand it over directly &mdash; it is never written to the log. Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/{id}/owner</code></td>
-      <td>POST</td>
-      <td><strong>An account nobody can sign in to at all.</strong> An account can exist with a name, a
-      slug and a plan and not one login: the Accounts table then shows a red <b>no login yet</b> badge and
-      every other action on the screen needs a person to act on, so there was no repair here at all. Press
-      <b>Create login</b> on that row, give the address of the person who should own the account, and the
-      first owner account is created &mdash; role <em>user</em>, the same shape every sign-up door mints &mdash;
-      together with the account&rsquo;s API keys, in one transaction, and the details are emailed through the
-      <em>welcome</em> template. The answer is <code>{tenant_id, owner_user_id, owner_email,
-      credentials_emailed, withheld, handover_password}</code>: a reserved test address is withheld at the
-      source, and whenever no mail left, the password returns in <code>handover_password</code> so the console
-      prints it on the row for you to hand over. It refuses an account that already has somebody in it
-      (<code>409</code> &mdash; giving a second person access is what a teammate invite is for), an address that
-      already has an account (<code>409</code>), and a missing or malformed address (<code>422</code>).
-      Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/accounts/{id}/retention</code></td>
-      <td>PUT</td>
-      <td>Per-account retention override</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/usage</code></td>
-      <td>GET</td>
-      <td>Usage dashboard — per account: the plan tier the gates enforce, its credits, workflow runs and whether its automation backend is provisioned, with platform totals. Test machinery the app runs itself (the tenancy canaries and any harness-minted account) is <b>not</b> counted as a customer: those rows are held back from the table and the totals, exactly as on the Accounts screen, and <code>?include_probe=1</code> shows them with <code>reserved_owner: true</code> (the answer also reports <code>probe_hidden</code>, how many rows were withheld). The console's own <b>show probe accounts</b> switch sets that flag.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/impersonate</code> / <code>stop-impersonation</code></td>
-      <td>POST</td>
-      <td>Support impersonation</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/tickets</code></td>
-      <td>GET</td>
-      <td>Cross-tenant support queue — every account's tickets newest-first, with the account name,
-      optional <code>status</code> / <code>source</code> filters (<code>source=plan_request</code> is the
-      <strong>Plan requests</strong> screen). Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/tickets/{id}</code></td>
-      <td>PUT</td>
-      <td>Move ANY account's ticket to a new status (<code>open</code> / <code>pending</code> /
-      <code>closed</code> / <code>resolved</code>). Status only — the subject and description stay the
-      customer's own words — and a change emails the account's owner straight away. Re-sending the
-      status a ticket already has sends nothing.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/do-not-mail</code></td>
-      <td>GET / POST</td>
-      <td><strong>&ldquo;Stop mailing me.&rdquo;</strong> Every workflow notification carries a
-      <em>Stop these emails</em> link at the bottom; pressing it writes that address onto this list, and
-      no workflow mail is sent to it again. GET lists who is on it (address, which class is stopped, why,
-      and when); POST with <code>{"address"}</code> adds one by hand for a request that arrives by phone
-      or reply. Receipts, password resets and security notices are never stopped by this list &mdash; those
-      are not optional. Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/do-not-mail/{address}</code></td>
-      <td>DELETE</td>
-      <td>Take an address back off the list when someone asks to be mailed again. Every class for that
-      address is removed in one go, so a leftover <em>bulk</em> row cannot keep refusing the very mail
-      you meant to restore. Answers <code>{"removed": n, "address"}</code>. Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/do-not-mail.csv</code></td>
-      <td>GET</td>
-      <td>The same list as a downloadable file, for a compliance hand-off or a record of who asked to
-      be left alone. The <em>Download CSV</em> button beside the list uses it. Columns are
-      <code>address, class, reason, source, added</code>; every cell is quoted so a reason containing a
-      comma cannot shift the columns. A read that fails answers an error &mdash; never an empty file,
-      which would read as &ldquo;nobody has opted out&rdquo;. Super-admin only.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/settings/do-not-mail/webhook</code></td>
-      <td>GET</td>
-      <td>Whether the provider&rsquo;s bounce and complaint reports are actually arriving at this
-      installation, read by the <em>Bounces and complaints report themselves</em> line on the Do not mail
-      card. Any signed-in caller is answered
-      <code>{"operator", "url", "events", "last_event_at"}</code>, so a workspace member sees
-      <em>Connected</em> (or <em>waiting for its first report</em>) with no address row. The address itself
-      is a capability URL &mdash; a POST to it suppresses a customer&rsquo;s mail &mdash; so <code>url</code>
-      is filled in for a super admin only and is <code>null</code> for everyone else; a <code>null</code>
-      address is a policy answer, not a failed read.</td>
-      </tr>
-      </tbody>
-      </table>
-      <p>A tenant (<code>accounts</code>) carries ONE identifier: <code>account_slug</code>, NOT NULL UNIQUE (<code>tenants_slug_key</code>),
-      written by registration and the portfolio writers and read by the bridge and by this console's
-      account list. A second, nullable <code>slug</code> column used to sit beside it and was <strong>dropped</strong> on
-      2026-10-02 (migration 078, kanban t_27bd3765): no UNIQUE, no index, no view, no reader in the fleet,
-      6 of 8 rows NULL — and on the 2 rows that carried a value it was an exact copy of <code>account_slug</code>, so
-      <code>PUT /api/v1/accounts {"slug": "..."}</code> answered 200 while renaming a field nothing read.
-      <code>accounts</code> also carries footer text (<code>footer_year</code> / <code>footer_company</code>, writable via
-      <code>PUT /api/v1/accounts</code>), industry, retention days and <strong>its own Hexomatic key</strong>. The
-      <code>logo_url</code> / <code>branding_name</code> / <code>primary_color</code> / <code>accent_color</code> branding columns and the unused
-      <code>custom_domain</code> were <strong>dropped</strong> on 2026-10-02 (migration 077, kanban t_731bf864): nothing in this
-      app wrote or rendered them, so the schema no longer advertises white-label branding. The plan flag
-      that sold it (<code>custom_branding</code>) had already been retired by kanban t_413b4aab. Users (<code>users.aid</code>)
-      belong to one tenant; <code>users.role</code> is <code>admin</code> / <code>member</code> (<code>perm_is_super_admin</code> marks the platform
-      operator).</p>
+      
+      <p>Each account carries one identifier (its slug) and its footer text, an industry, retention days
+      and its own Hexomatic key. Users belong to one account with a role of admin or member; the
+      platform operator is marked as super admin. Older white-label branding columns and a duplicate
+      slug column were dropped in October 2026 — nothing in the app wrote or rendered them.</p>
       <h2 id="admin-settings-retention-and-outbound-providers">Admin settings, retention and outbound providers</h2>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/admin/settings</code></td>
-      <td>GET</td>
-      <td>All settings</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/settings/{key}</code></td>
-      <td>GET/PUT</td>
-      <td>Read/update one setting (secret values come back <strong>masked</strong>)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/settings/email/test</code></td>
-      <td>POST</td>
-      <td>Send a real test email</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/settings/sms/test</code></td>
-      <td>POST</td>
-      <td>Send a real test SMS</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/retention</code></td>
-      <td>GET/PUT</td>
-      <td>Platform retention policy</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/email-templates</code></td>
-      <td>GET/POST</td>
-      <td>Message templates</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/email-templates/{id}</code></td>
-      <td>PUT/DELETE</td>
-      <td>Edit/delete a template</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/site</code></td>
-      <td>GET/PUT</td>
-      <td>Public site copy</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/admin/industry-sources</code></td>
-      <td>GET/POST</td>
-      <td>Industry data sources (+ <code>/seed</code>, <code>/{id}</code> DELETE)</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p>Email credentials are read from the <strong>database only</strong> — there is no environment fallback — and
       the provider is an admin choice (<code>smtp</code>, <code>mailgun</code>, <code>sendgrid</code>, <code>sendiio</code>).</p>
       <p>SMS credentials follow the same rule: <code>admin_settings.sms</code> holds
@@ -704,7 +425,7 @@ when it is set.</p>
       <h3 id="notify-channels-what-a-notify-step-can-actually-deliver-on">Notify channels — what a Notify step can actually deliver on</h3>
       <p>A Notify step's <strong>Channel</strong> is vocabulary, not free text, and it is <strong>sender-backed</strong>: the list the
       console renders is exactly the list this install can deliver on
-      (<code>GET /api/v1/notify/channels</code>).</p>
+      .</p>
       <table>
       <thead>
       <tr>
@@ -741,7 +462,7 @@ when it is set.</p>
          sending domain.</li>
       <li><strong>Nothing undeliverable is offered.</strong> A channel whose sender is not configured is refused at the
          write path, refused again at send time if the provider is removed later, and reported by
-         <code>POST /api/v1/workflows/validate-steps</code>.</li>
+         step validation.</li>
       </ol>
       <p>Every attempt is recorded in <code>notify_send_attempts</code> — <code>sent</code>, <code>failed</code>, <code>refused</code> or <code>throttled</code>,
       with the channel, the recipient and the reason. No outcome is silent. A per-account hourly cap
@@ -751,34 +472,9 @@ when it is set.</p>
       <p><code>users.phone</code> is where an SMS destination lives — set it on the account's own user records, in
       E.164 form (<code>+15551234567</code>). A person with no phone on file is shown as not selectable in the
       step's recipient picker rather than being silently dropped.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/notify/channels</code></td>
-      <td>GET</td>
-      <td>The channels this install can deliver on (what the console offers)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/notify/recipients</code></td>
-      <td>GET</td>
-      <td>The account's own people, for the step's recipient picker</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/notify/dispatch</code></td>
-      <td>POST</td>
-      <td>Machine-keyed (<code>X-Internal-Key</code>); the mirrored n8n Notify send</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p>The mirrored n8n copy carries <strong>no provider credential</strong>: its Notify node is a plain
-      <code>httpRequest</code> that POSTs <code>{workflow_id, step_index}</code> to <code>/api/v1/notify/dispatch</code>, and the app sends
+      <code>httpRequest</code> that triggers the notify, and the app sends
       from the provider configured above. That is deliberately not an <code>emailSend</code>/SMTP node — that node
       type declares an <code>smtp</code> credential this n8n does not hold, and ONE such node made a tenant's entire
       generated workflow un-activatable (<code>Missing required credential: smtp</code>).</p>
@@ -792,7 +488,7 @@ when it is set.</p>
   installation's own email provider (the card below), so a broken transport fails it the same way as
   any other message.</p>
   <p><strong>Recent sends is real sends only.</strong> The list under the Email Provider card
-  (<code>GET /api/v1/admin/email-log</code>) keeps the last 50 <em>attempts</em> and says how many
+  keeps the last 50 <em>attempts</em> and says how many
   reserved test recipients were <em>withheld</em> in the last 7 days (<code>withheld_7d</code> in the
   same answer). A reserved address (the fleet probes end in <code>.invalid</code>) is never attempted,
   so it is not listed as a send; it is counted once, beside the table. Before 2026-10-23 those probe
@@ -802,7 +498,7 @@ when it is set.</p>
   carries a <strong>Send reset</strong> button, and it answers the one question the history cannot
   settle: a customer who never received their credentials mail cannot use &ldquo;Forgot password?&rdquo;
   either, because that request travels the same sender that has just failed. The button calls
-  <code>POST /api/v1/admin/email-log/send-reset</code> with <code>{"email": "&lt;address&gt;"}</code>. The
+  a "resend reset" action. The
   app resolves the identity behind that address exactly as the customer's own reset does, retires any link
   the customer may still be holding (one live link per login &mdash; two is a support-call generator), and
   mints a fresh 24-hour token, sending its <code>password_reset</code> template through the same send
@@ -831,20 +527,14 @@ when it is set.</p>
         the app's header stayed.</li>
         <li><strong>Where it lives:</strong> <code>brand_name</code> and <code>brand_color</code> sit in the
         account's settings document under the key <code>email_branding</code>; the logo BYTES are stored per
-        account and streamed back by the <strong>public</strong> <code>GET /api/v1/branding/logo/{account_id}</code>
+        account and streamed back by a <strong>public</strong> address
         (a mail client renders the <code>&lt;img&gt;</code> with no credential, so that read is deliberately
         anonymous and narrow).</li>
-        <li><strong>Endpoints:</strong> <code>GET|PUT /api/v1/settings/branding</code> (name + colour; the
-        <code>PUT</code> is authenticated and always writes the CALLER's own account, so there is no id in the
-        path to spoof, and it preserves a stored <code>logo_url</code> when the panel echoes name and colour)
-        and <code>POST|DELETE /api/v1/settings/branding/logo</code> (the image as
-        <code>multipart/form-data</code>, field <code>file</code> — the fleet-wide upload convention;
-        PNG/JPEG/WebP/GIF, format decided by the image's own bytes).</li>
-        <li><strong>Where it renders:</strong> the ONE send funnel in <code>src/email.rs</code> prepends the
+        <li><strong>Where it renders:</strong> the ONE send funnel in  prepends the
         header to every template send for that account, so a credentials mail, a ticket notice and a test
         send all carry it — there is no second path that can forget.</li>
         <li><strong>Seeing your own branding in an inbox:</strong> the Email Branding screen's
-        <em>Send me a preview email</em> button calls <code>POST /api/v1/settings/branding/preview</code>.
+        <em>Send me a preview email</em> button sends a preview.
         It takes <strong>no body and no recipient</strong> — the address is the signed-in user's own, so the
         route can never be used as a relay — and it sends the app's own <code>branding_preview</code> sample
         through the same funnel a customer's mail takes, so what arrives is exactly what a recipient sees.
@@ -859,58 +549,18 @@ when it is set.</p>
 <h2 id="workspaces-agents-and-tickets">Workspaces, agents and tickets</h2>
       <p>Users create <strong>workspaces</strong> within their tenant (the <code>workspaces</code> table); a workspace carries
       a name and a slug, <code>POST</code> takes an optional <code>industry_slug</code> that seeds that workspace's dashboard, and
-      <code>GET /api/v1/agents?workspace_id={id}</code> scopes the agent list to one workspace. <strong>Provider keys are
+      The agent list is scoped to one workspace. <strong>Provider keys are
       per tenant, never per workspace</strong> — see BYOK below.</p>
       <p><strong>The console's 🗂️ switcher</strong> (under the industry picker, top of the sidebar) is the customer-facing
       door onto these routes: <strong>Switch</strong> re-mints the session token into another workspace
-      (<code>POST /api/v1/workspaces/{id}/switch</code>), and <strong>Add / Rename / Make default / Delete</strong> call the
+      (the workspace switcher), and <strong>Add / Rename / Make default / Delete</strong> call the
       create/rename/default/delete routes below. <strong>Who can manage:</strong> the account owner (<code>user</code>), a
       tenant <code>company_admin</code> and the platform operators (<code>admin</code> / <code>super_admin</code> /
       <code>agency_admin</code>) see Rename / Make default / Delete; a plain <code>team_member</code> sees only Switch and
       Add. The server enforces the same rule (<code>workspaces::handlers::may_manage</code>), so the client gate is
       cosmetic. Delete refuses the workspace the session is signed into, always keeps at least one, and never
       removes a portfolio business.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/workspaces</code></td>
-      <td>GET/POST</td>
-      <td>List/create workspaces</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/workspaces/{id}</code></td>
-      <td>PATCH/DELETE</td>
-      <td>Rename / delete a workspace</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/workspaces/{id}/default</code></td>
-      <td>POST</td>
-      <td>Make a workspace the default a sign-in opens</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/workspaces/{id}/switch</code></td>
-      <td>POST</td>
-      <td>Re-mint the session token into another workspace</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/agents?workspace_id={id}</code></td>
-      <td>GET</td>
-      <td>Agents in a workspace</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/tickets</code></td>
-      <td>GET/POST</td>
-      <td>Ticket list / create</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p><strong>Paperclip</strong> is the agent-orchestration layer <em>above</em> WorkflowSwift (task assignment, budgets,
       execution history). It is not a WorkflowSwift user-facing feature and nothing in the user sidebar
       exposes it — WorkflowSwift only hands work off and receives results.</p>
@@ -928,22 +578,7 @@ when it is set.</p>
       words — <em>Export failed: the server answered HTTP 400</em> — never as an empty file. The only refusal it
       can answer is a format it does not serve; <code>?format=csv</code> is optional (it is the default) and any
       other value is refused by name, e.g. <code>format 'xlsx' is not supported — this export serves csv</code>.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/instances/export?format=csv</code></td>
-      <td>GET</td>
-      <td>The signed-in account's whole run history as a CSV file (<code>text/csv</code>, an attachment)</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p><strong>Every account has it.</strong> The export is not gated by plan or feature flag: no
       <code>csv_export</code> entitlement exists any more (see <a href="#plan-limits-settable-and-enforced">Plan
       limits</a>), so a Free account downloads exactly the same file a paid one does.</p>
@@ -969,77 +604,22 @@ when it is set.</p>
         <code>active</code> and whose <code>retention_expires_at</code> is in the past as <code>purged</code> in one
         batch, and reports how many it moved.</li>
       </ul>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/renditions/{id}</code></td>
-      <td>GET / PUT / DELETE</td>
-      <td>Read, update (status, preview/thumbnail URL, sort order, retention expiry) or soft-delete one rendition</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/renditions/purge-expired</code></td>
-      <td>POST</td>
-      <td>Batch-mark every active rendition past its retention window as <code>purged</code></td>
-      </tr>
-      </tbody>
-      </table>
+      
       <h2 id="byok-provider-keys">BYOK — provider keys</h2>
       <p>Keys the <strong>customer</strong> brings (OpenAI, Resend/SendGrid, social, CoreSwift, …) are stored in
       <code>provider_keys</code> <strong>per tenant</strong> (<code>aid</code>), one row per (tenant, provider), entered in the app UI.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/provider-keys</code></td>
-      <td>GET</td>
-      <td>List configured providers — <strong>values masked</strong></td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/provider-keys</code></td>
-      <td>POST</td>
-      <td>Save/update a tenant provider key</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/provider-keys/{provider}</code></td>
-      <td>DELETE</td>
-      <td>Remove a provider key</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/provider-keys/{provider}/test</code></td>
-      <td>POST</td>
-      <td>Live connection probe</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/provider-presets</code>, <code>/available-providers</code></td>
-      <td>GET</td>
-      <td>Preset catalogue (public)</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p>Every read endpoint returns the key masked (<code>sk-…161</code>); the raw value is never returned. There is
       no env-var-only provider and no single global admin paste — if a provider has no per-tenant key,
       the related feature is simply "not connected".</p>
-      <p><strong>Storage note (measured 2026-10-02, kanban t_c603a937):</strong> <code>provider_keys.api_key</code> is <strong>ciphertext
+      <p><strong>Storage note (measured 2026-10-02, ):</strong> <code>provider_keys.api_key</code> is <strong>ciphertext
       at rest</strong> — <code>enc:v1:</code> + base64, AES-256 via pgcrypto, master key only in the process environment
-      (<code>PROVIDER_KEY_ENC_SECRET</code>); migration <code>048</code> arms it, a DB CHECK refuses a value without the prefix,
+      (<code>PROVIDER_KEY_ENC_SECRET</code>); arms it, a DB CHECK refuses a value without the prefix,
       and a write fails closed when the master key is absent. <code>api_keys.key_hash</code> (the WorkflowSwift-issued
-      keys) is argon2-hashed; <code>integration_targets.api_key</code> uses the same envelope (migration <code>053</code>).</p>
+      keys) is argon2-hashed; <code>integration_targets.api_key</code> uses the same envelope ().</p>
       <h2 id="prospecting-search-provider">Prospecting — connecting the business-search provider</h2>
       <p>Prospecting is <strong>provider-backed</strong> and per account. It never invents a company: before
-      2026-10-29 <code>POST /api/v1/prospecting/search</code> returned businesses literally named
+      In October 2026 the business search returned businesses literally named
       <code>&lt;query&gt; Business #1..#20</code> with made-up websites, and <code>/prospecting/enrich</code> invented
       a <code>contact@…</code> email, a <code>+1-555-####</code> phone and three "insights". Both are gone.</p>
       <p><strong>Where the key lives:</strong> the ACCOUNT's own <code>provider_keys</code> row for provider
@@ -1068,115 +648,29 @@ when it is set.</p>
       gate), so nothing else is armed by it.</p>
       <h2 id="integration-center-coreswift">Integration Center — CoreSwift</h2>
       <p>The two-column field mapper lives in the console under <strong>Integrations → CoreSwift Sync</strong>
-      (kanban t_addbe2d6, contract §8): this app's lead/event fields on the left, the destination's
+      (, contract §8): this app's lead/event fields on the left, the destination's
       live fields on the right. Saving writes one <code>coreswift_sync</code> document (enabled, list,
       tags, mapping) into <code>accounts.settings</code> through <code>PUT …/coreswift/sync</code>.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/status</code></td>
-      <td>GET</td>
-      <td>Is a CoreSwift key connected, and its base URL</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/lists</code></td>
-      <td>GET</td>
-      <td>Proxy the CoreSwift lists catalogue</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/fields</code></td>
-      <td>GET</td>
-      <td>Proxy the CoreSwift contact field catalogue — <code>{fields:[{key,label,type,custom}],total}</code>, the right-hand column of the two-column field mapper (kanban t_addbe2d6). Read live from the connected workspace's key, never a hardcoded list. Disconnected answers 400 with the refusal sentence; a hub refusal is 424.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/whoami</code></td>
-      <td>GET</td>
-      <td>Proxy the CoreSwift workspace identity — <code>{name,slug,…}</code> — so the mapper header reads "Connected to &lt;workspace&gt;" rather than a bare URL.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/push</code></td>
-      <td>POST</td>
-      <td>Manual push of captured leads</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/integrations/coreswift/sync</code></td>
-      <td>GET/PUT</td>
-      <td>Automatic lead sync for the workspace: <code>{"enabled":true,"list_id":"&lt;uuid&gt;|null","tags":[],"mapping":[{"from":"field:&lt;answer key&gt;","to":"&lt;CoreSwift field&gt;"}]}</code> (the GET is <code>…/status</code> under <code>sync</code>). Saving a <code>coreswift</code> provider key defaults <code>enabled</code> to true for an account holding no stored preference; an explicit <code>false</code> is never reversed by a later key save. Mapping rules: at most 30, 80 characters per side, unknown sources dropped, duplicates collapsed, applied after the list and tags and only where the capture left the field empty.</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/user-keys</code></td>
-      <td>GET/POST</td>
-      <td>Per-user integration keys (+ <code>/{id}</code> DELETE, <code>/{id}/reveal</code>, <code>/{id}/regenerate</code>)</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <p>The outcome of every delivery is recorded on the lead itself (<code>coreswift_sync_status</code> /
       <code>coreswift_sync_detail</code> / <code>coreswift_synced_at</code>) and shown to the tenant in the console's
       Leads screen. A hub refusal is queued in <code>coreswift_push_queue</code> and retried by the app's own worker,
       so a Failed row is a snapshot of one attempt, not a lost lead.</p>
-      <p>The per-user <code>user_integrations</code> family (<code>GET</code>/<code>POST /api/v1/integrations</code>, <code>/native</code>,
-      <code>/native/{provider}</code>, <code>DELETE /{provider}</code>, <code>/health-check</code>) and the console's "My Integrations"
-      panel were RETIRED on 2026-10-02 (kanban t_cb839034): that store had 0 rows and no delivery path
-      read it — every delivery path reads <code>provider_keys</code> — so those paths answer 404, and the table is
-      dropped by migration <code>076</code>. <code>GET /api/v1/integrations/resolve</code> (the step-provider resolver) and the
-      CoreSwift spoke above are unaffected.</p>
-      <p>Inbound: <code>POST /api/v1/incoming</code> (internal key) is the single endpoint every Swift tool pushes
-      to — WorkflowSwift matches the payload to an active workflow, creates an instance and steps
-      through it, dispatching to integration targets and n8n. A workflow only dispatches to a target when
-      its step carries a seeded <code>integration_target_id</code> (see below).</p>
+      <p>The per-user "My Integrations" store was retired in October 2026: it had 0 rows and no delivery path
+      read it — every delivery path reads the provider-key store. The CoreSwift connection above is unaffected.</p>
+      <p>Inbound: other Swift tools push leads in through a protected webhook (internal key). WorkflowSwift
+      matches the payload to an active workflow, creates an instance and steps through it, dispatching to
+      integration targets and n8n. A workflow only dispatches to a target when its step carries a seeded
+      target (see below).</p>
       <p>MultiDirectory referral events can also arrive this way, e.g.
       <code>{ "event": "referral_verified", "referrer_email": "...", "referee_email": "...", "zaarcash_earned": 100 }</code>,
       and a workflow can turn them into notifications or CRM updates.</p>
-      <h2 id="integration-targets-step-dispatch-operator-provisioned">Integration targets &amp; step dispatch — operator-provisioned</h2>
-      <p>Measured 2026-10-02 (kanban t_97a0bd3f). Targets exist and dispatch works; the <strong>binding</strong> has no
-      shipped writer, so it is provisioned server-side.</p>
-      <ul>
-      <li><strong>Targets</strong> (<code>integration_targets</code>, aid-scoped) are created/edited in the admin console under
-        <strong>Integrations → Integration Targets</strong> (<code>GET/POST /api/v1/integration-targets</code>, <code>PUT/DELETE
-        /api/v1/integration-targets/{id}</code>). Each row carries <code>webhook_url</code>, a <code>provider_preset</code>,
-        <code>allowed_domains</code> and <code>daily_limit</code>; <code>webhook_security::check_webhook_security</code> enforces the
-        domain allowlist and the daily cap, counting rows in <code>delivery_log</code>.</li>
-      <li><strong>The URL source</strong> is the target's <code>webhook_url</code> or, when that is blank, its <code>provider_preset</code> — a
-        key in <code>integration_provider_presets</code>, served by <code>GET /api/v1/provider-presets</code>
-        (8 rows). The console's <strong>Integration Targets</strong> panel offers the catalogue as a SELECT, the create
-        and update routes validate the key against it (an unknown key is a field-level 422, never a
-        23503), and both accept <code>provider_preset</code> — a string sets it, <code>null</code> clears it. <code>forward_dispatch</code>
-        appends the payload's <code>path</code> to the preset's <code>base_url</code>, and the dispatch security gate validates
-        that same effective URL, so a preset-routed target needs no webhook URL at all (kanban t_cb839034
-        wired this half of the routing contract: until then the read was live while 5/5 rows had no writer
-        for the column).</li>
-      <li><strong>The binding</strong> is the column <code>workflow_steps.integration_target_id</code>.
-        The executor reads it at <code>src/execution.rs</code> in the arm
-        <code>"integration" | "integration_dispatch"</code>, i.e. <strong>a step dispatches only if its <code>step_type</code> is
-        <code>integration</code></strong>. Neither the Builder (15 types) nor the app's own <code>POST
-        /api/v1/workflows/validate-steps</code> vocabulary (25 types) contains that type, and the steps API
-        (<code>POST/PUT /api/v1/workflows/{id}/steps</code>) accepts no <code>integration_target_id</code> field — a request
-        carrying one is accepted and the value is dropped. Seed it with SQL; there is no UI to bind a step
-        and none is wanted until a tenant can create its own targets. Migration <code>072</code> retired migration
-        018's other step columns (<code>api_path</code> / <code>api_method</code> on both step tables, and this table's
-        <code>integration_target_id</code> twin): measured 0 readers, 0 writers, 0 non-default rows, and installing a
-        template copies only <code>step_type/name/description/sort_order/config</code> into <code>workflow_steps</code>.</li>
-      <li><strong>Credential:</strong> <code>forward_dispatch</code> sends <code>Authorization: Bearer &lt;key&gt;</code> + <code>x-api-key: &lt;key&gt;</code> from,
-        in order, <strong>(1)</strong> the credential stored ON THE TARGET ROW (<code>integration_targets.api_key</code>, ciphertext
-        at rest; set at create, rotated/cleared via <code>api_key</code> on <code>PUT /api/v1/integration-targets/{id}</code>),
-        else <strong>(2)</strong> the account's <code>provider_keys</code> row. A target credential that cannot be decrypted fails
-        the dispatch (5xx, reason in <code>delivery_log</code>) instead of falling back to the account key; with
-        neither set the POST goes out unauthenticated. Before 2026-10-02 the target-row <code>api_key</code> was read
-        by no path at all, so a target created with one still dispatched with no auth header (kanban
-        t_c603a937). The account row's <code>metadata.auth_type</code> still picks the <code>basic</code>/<code>x-api-key</code> shape, and
-        a <code>_forward_auth</code> string in the payload body overrides the Authorization header last.</li>
-      <li><strong>One-shot dispatch:</strong> <code>POST /api/v1/integration-dispatch?target_id={id}</code> forwards one JSON body to
-        the target (auth'd route; every attempt is counted in <code>delivery_log</code>). The legacy
-        <code>n8n-templates/*.json</code> name <code>/api/integration-dispatch</code> (no <code>/v1</code>) — the API is mounted at
-        <code>/api/v1</code>, so those URLs are unrouted; n8n flows must use <code>/api/v1/integration-dispatch</code>.</li>
-      </ul>
+      <h2 id="integration-targets-step-dispatch-operator-provisioned">Integration targets &amp; step dispatch</h2>
+      <p>Targets exist and dispatch works. Each target routes either to a web address you set, or through a
+      provider preset chosen from the catalogue in the admin console's <strong>Integration Targets</strong> panel.
+      What is not yet wired is the Builder's binding to a target — a workflow built in the app does not dispatch
+      to a target until that writer ships, so binding is provisioned server-side today.</p>
+
       <h2 id="affiliate-product-auto-sync">Affiliate product auto-sync</h2>
       <p>Plan changes sync to FunnelSwift's <code>affiliate_products</code>: create → <code>action: create</code>, update →
       <code>action: update</code>, delete → <code>action: deactivate</code>. The sync is asynchronous and needs
@@ -1231,18 +725,17 @@ when it is set.</p>
       <li><strong>One workspace, one drawer.</strong> Each workspace stores its own three slots
         (<code>stripe</code>, <code>nmi</code>, <code>epi</code> in <code>provider_keys</code>) plus its own
         choice of active processor. Connecting one workspace never touches another's keys.</li>
-      <li><strong>Exactly one active.</strong> <code>GET /api/v1/payment-processors</code> returns the three
-        slots with which one is <code>active</code>; <code>PUT /api/v1/payment-processors</code> with
+      <li><strong>Exactly one active.</strong> The processor screen shows the three slots with which one is active; saving with
         <code>{"provider":"stripe"|"nmi"|"epi"}</code> switches it, and it refuses (in words) a slot that is
         not connected or a name it does not know. With no choice made, <code>active</code> is
         <code>null</code> and checkout answers a buyer with “Payments are not set up for this workspace
         yet”.</li>
       <li><strong>Switching is a setting, not a deploy.</strong> Choosing an active processor writes one row
         in <code>payment_processor_settings</code> — no code ships and no service restarts, and the switch is
-        logged. <code>POST /api/v1/payment-processors/{provider}/test</code> runs a no-charge connection test
+        logged. A <em>Test</em> button runs a no-charge connection test
         whose reply is the provider's own sentence; it can never move money.</li>
       <li><strong>The webhook.</strong> Each slot publishes a webhook address
-        (<code>/api/v1/webhooks/payment/{provider}</code>) to paste into the provider; a signed event is
+        (a webhook address) to paste into the provider; a signed event is
         recorded, never acted on as money.</li>
       </ul>
       <h2 id="mcp-connect-your-ai-tools">MCP &mdash; connect your AI tools</h2>
@@ -1276,47 +769,7 @@ when it is set.</p>
       real-estate, marketing-agency. Each account gets a dashboard tab per selected industry, seeded
       with Data Cards; industry data sources can be <code>api</code>, <code>webhook</code>, <code>rss</code> or <code>scraper</code> and cost
       credits per call.</p>
-      <table>
-      <thead>
-      <tr>
-      <th>Endpoint</th>
-      <th>Method</th>
-      <th>Description</th>
-      </tr>
-      </thead>
-      <tbody>
-      <tr>
-      <td><code>/api/v1/industries</code></td>
-      <td>GET</td>
-      <td>List industries (public)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/accounts/industry</code></td>
-      <td>GET/PUT</td>
-      <td>Account industries (GET lists linked; PUT sets primary)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/accounts/industry/{slug}</code></td>
-      <td>DELETE</td>
-      <td>Remove an industry dashboard from the account</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/dashboard/tabs</code></td>
-      <td>GET</td>
-      <td>Tab-navigated dashboard (per-industry tabs + widgets)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/dashboard/workspace</code>, <code>/stats</code>, <code>/timeline</code>, <code>/widgets</code></td>
-      <td>GET</td>
-      <td>Dashboard data — <code>/stats</code> totals are rendered on the dashboard (workflows / clients / templates)</td>
-      </tr>
-      <tr>
-      <td><code>/api/v1/dashboard/push-widget-data</code></td>
-      <td>POST</td>
-      <td>Ingest custom metrics</td>
-      </tr>
-      </tbody>
-      </table>
+      
       <h2 id="credits-payments-and-affiliates">Credits, payments and affiliates</h2>
       <ul>
       <li><strong>1 credit per execution</strong>; a run without credits is refused.</li>
@@ -1330,17 +783,14 @@ when it is set.</p>
         team grants by hand. A tier that declares no allowance grants one credit per workflow it includes,
         so a new tier can never leave its accounts unable to run. A declared zero means the tier grants
         none.</li>
-      <li>Checkout: <code>/api/v1/checkout/create</code>, <code>/checkout/sessions</code>; providers configured per plan via
-        <code>/api/v1/payment-providers</code>. Webhooks: <code>POST /api/v1/webhooks/stripe</code>,
-        <code>POST /api/v1/webhooks/paypal</code>.</li>
-      <li>The till's own answer and the operator's paying instructions: <code>GET /api/v1/checkout/status</code> reports
-        whether this install can sell and carries <code>payment_instructions</code>; <code>GET</code> and
-        <code>PUT /api/v1/admin/billing-settings</code> read and save those words (an empty string clears them, which
+      <li>The till's own answer and the operator's paying instructions: the checkout screen reports
+        whether this install can sell and carries the paying instructions; the screen and
+        The billing-settings screen reads and saves those words (an empty string clears them, which
         switches every customer surface back to its old copy). Platform admins only.</li>
       <li>Before you rely on a payment key, press <strong>Test key</strong> beside the Save button on
         Admin -&gt; Payment providers: it asks the provider directly whether the key in the box works,
         answers in Stripe's or PayPal's OWN words
-        (<code>POST /api/v1/payment-providers/{provider_type}/test</code>), and saves nothing. Every saved
+        (a test button), and saves nothing. Every saved
         row also carries a <strong>Test stored key</strong> button, which tests the key already stored for
         that provider. The answer says whether a Stripe key is <em>live</em> or <em>test-mode</em> —
         Stripe accepts a test-mode key and will still never charge anybody, and that is the mistake this
@@ -1350,8 +800,8 @@ when it is set.</p>
         this app, so their keys answer <code>501 checkout_not_implemented</code> instead of being reported
         as working. The key is never echoed back (only a mask is), and a test never writes the
         <code>payment_providers</code> table.</li>
-      <li><code>POST /api/v1/webhooks/paypal</code> is <strong>signature-verified before anything is written or dispatched</strong>
-        (kanban t_5cf44e1b). The four PayPal signature headers (<code>paypal-transmission-id</code>,
+      <li>The PayPal webhook is <strong>signature-verified before anything is written or dispatched</strong>
+        (). The four PayPal signature headers (<code>paypal-transmission-id</code>,
         <code>paypal-transmission-time</code>, <code>paypal-transmission-sig</code>, <code>paypal-cert-url</code>) are required and the
         signature is checked against PayPal's <code>verify-webhook-signature</code> API, authenticated with the REST
         <code>client_id:client_secret</code> and verified against <code>PAYPAL_WEBHOOK_ID</code> (or the <code>webhook_secret</code> of the
@@ -1362,24 +812,24 @@ when it is set.</p>
         could not be obtained), <code>401 signature_verification_failed</code> (a real FAILURE verdict). Only a
         verified event reaches <code>payment_webhook_events</code> and fulfilment.</li>
       <li>Affiliate attribution is owned by FunnelSwift, not by this app: WorkflowSwift stores no affiliate
-        records and exposes <strong>no</strong> <code>/api/v1/affiliates</code> endpoint (the auto-generated stub that answered
-        500 was deleted — kanban t_01fa9bbc). A paid plan upgrade notifies
-        <code>POST {FUNNELSWIFT_URL}/api/v1/internal/affiliate/upgrade-event</code> (key-authenticated) and the
+        records and exposes <strong>no</strong> affiliates door (the auto-generated stub that answered
+        500 was deleted — ). A paid plan upgrade notifies
+        a key-authenticated call (key-authenticated) and the
         referral is credited there — that is the only conversion this app reports. The keyless
-        <code>POST {FUNNELSWIFT_URL}/api/v1/webhooks/conversion</code> post was <strong>deleted</strong> (kanban t_f6eb8834): it
+        a conversion webhook post was <strong>deleted</strong> (): it
         sent no <code>X-Internal-Key</code> and no attribution, so the now key-gated receiver refused it <code>401</code> and
         the conversion was lost silently; re-adding it would only double-pay, because the upgrade event
         above already credits the same purchase.</li>
-      <li>Per-account registries backed by real tables: <code>/api/v1/tag-groups</code> (Tags &amp; Labels -&gt; Tag Groups,
-        <code>tag_groups</code>, migration 054) and <code>/api/v1/webhooks</code> (Communications -&gt; Webhooks, <code>webhooks</code>,
-        migration 055). The <code>webhooks</code> table is the tenant's own endpoint registry — it is not the
+      <li>Per-account registries backed by real tables: Tag Groups (
+        <code>tag_groups</code>) and Webhooks (
+        ). The <code>webhooks</code> table is the tenant's own endpoint registry — it is not the
         inbound <code>stripe</code>/<code>paypal</code> receivers above, whose event log is <code>payment_webhook_events</code>.</li>
       <li>Email templates are <strong>platform-wide, not per-account</strong>: the only create/read/update/delete path is
-        <code>/api/v1/admin/email-templates</code> (Admin -&gt; Email Templates, super-admin only — the token must carry
-        <code>perm_is_super_admin</code>), and <code>src/email.rs</code> resolves a template with no <code>aid</code> filter
+        Email Templates (Admin -&gt; Email Templates, super-admin only — the token must carry
+        <code>perm_is_super_admin</code>), and  resolves a template with no <code>aid</code> filter
         (<code>template_type = $1 AND (is_default = true OR is_default IS NULL)</code>). The tenant-scoped
-        <code>/api/v1/email-templates</code> family and its Communications -&gt; Email Templates panel were <strong>deleted</strong>
-        (kanban t_00e7b709): every arm was dead — its INSERT omitted the NOT NULL
+        email-templates family and its Communications -&gt; Email Templates panel were <strong>deleted</strong>
+        (): every arm was dead — its INSERT omitted the NOT NULL
         <code>template_type</code>/<code>subject</code>, so it answered <code>500 Database error</code> for every authenticated caller and
         wrote no row; its reads decoded the NULL system <code>aid</code> as a UUID, so list answered
         <code>200 {"items":[],"count":0}</code> over a table with rows and get/put answered 500; and its DELETE
@@ -1397,7 +847,7 @@ when it is set.</p>
         used its wording. <strong>Edit</strong> loads the wording already stored; leaving a body box empty keeps it
         (a blank field is not sent, and the update keeps the stored value), so clear a body deliberately, never by
         leaving it alone.</li>
-      <li>Invoices: <code>/api/v1/invoices</code> and <code>/api/v1/invoices/{id}</code> read <code>invoices</code>; <code>amount</code> is
+      <li>Invoices: read the invoice list and detail; <code>amount</code> is
         <code>NUMERIC(10,2)</code> and is returned as a decimal <strong>string</strong> (<code>amount::text</code>), like <code>plan_tiers</code>
         prices — sqlx cannot decode NUMERIC into a JSON value.</li>
       </ul>
@@ -1407,14 +857,14 @@ when it is set.</p>
       <p>A second, <code>pre_auth_rate_limit</code> guard runs <strong>before</strong> any credential is verified, for requests
       that present an API key (<code>workflowswift_...</code>): it exists so a flood of requests that merely look
       like a key cannot drive the expensive Argon2 hash check, and its <code>429</code> arrives without the key
-      ever being looked up (kanban t_da8a579a). It is keyed on the client address the PROXY vetted —
+      ever being looked up (). It is keyed on the client address the PROXY vetted —
       nginx's <code>X-Real-IP</code> (<code>$remote_addr</code>: the real visitor behind Cloudflare, the true peer for a
       caller that reaches the origin directly) — never on a header the caller can hand-set. A request
       with no address header at all shares one <code>unknown</code> bucket, so omitting the header is not a way
       around the limit.</p>
       <h2 id="tag-free-account-admin-configurable">Tag → free account (admin-configurable)</h2>
       <p>FunnelSwift can create a free WorkflowSwift account when one of its leads is tagged with
-      WorkflowSwift. It posts to <code>POST /api/v1/internal/provision-free-account</code> with the shared internal
+      WorkflowSwift. It calls in with the shared internal
       key; this app resolves the entry plan <strong>in-app</strong> and mints its own account for the lead's address
       through the same signup core the public signup uses — the <code>accounts</code> row, its owner <code>users</code> row, an
       <code>account_plans</code> row on the chosen free tier and that tier's first month of credits — then mails the
@@ -1428,7 +878,7 @@ when it is set.</p>
       <li><strong>Entry plan</strong> — <code>admin_settings.provision_entry_plan_slug</code>, default <code>free</code>. Only free tiers are
         listed; a paid plan is refused.</li>
       </ul>
-      <p>Both are read by the receiver and written through <code>GET|PUT /api/v1/admin/provisioning-settings</code>
+      <p>Both are read and written by the receiver through the provisioning-settings screen
       (platform admins only).</p>
       <h2 id="profile-picture">Your profile picture</h2>
       <p>Any signed-in user can add a picture from the console: open the account menu, choose
@@ -1439,9 +889,6 @@ when it is set.</p>
       the file's own bytes, not its name, so a renamed file cannot slip past the check, and an
       oversized image is refused with the limit stated instead of being stored truncated. Uploading
       again replaces the previous picture.</p>
-      <p>Routes: <code>POST|DELETE /api/v1/auth/avatar</code> and
-      <code>GET /api/v1/auth/avatar/&lt;account id&gt;</code>. The profile answer carries
-      <code>avatar_url</code> with a version marker so a replacement is not served from cache.</p>
       <p>The same screen edits your <strong>name</strong> (required), an optional
       <strong>username</strong> and <strong>company</strong>, then saves them with
       <strong>Update profile</strong>. A username is a short name the console can show in place of
@@ -1458,7 +905,7 @@ when it is set.</p>
       payment-provider secrets and the bodies of individual emails. The file says so in its own
       <code>excluded</code> note, and its <code>counts</code> section lists how many rows of each
       collection it holds, so you can see at a glance that nothing was cut short.</p>
-      <p>Route: <code>GET /api/v1/account/export</code>, served as a download named
+      <p>Your export is served as a download named
       <code>workflowswift-account-&lt;date&gt;.json</code>. The same control exists in the other apps on
       this platform so a business moving between them gets the same answer.</p>
       <h2 id="customer-feedback">Customer feedback, in one place</h2>
@@ -1475,8 +922,8 @@ when it is set.</p>
       <p>Feedback is <strong>not</strong> a support ticket. A customer who needs a written answer
       files a ticket from <strong>Support &rarr; Tickets</strong>, which is where the reply thread and
       the status live; feedback is the raw note that tells you what to fix.</p>
-      <p>Routes: <code>POST /api/v1/feedback</code> records a note from the sender's session and
-      <code>GET /api/v1/feedback</code> reads the queue, which is platform-operator only. The same
+      <p>Feedback records a note from the sender's session and
+      the queue is read platform-operator only. The same
       panel exists in the other consoles on this platform, so a note about any of the apps is read
       the same way here.</p>
       <h2 id="operational-notes">Operational notes</h2>
@@ -1486,7 +933,7 @@ when it is set.</p>
       <li>The binary is <strong>image-baked</strong> (no bind mount): restarting the container re-runs the same
         binary. Deploy with the WorkflowSwift deploy script, which rebuilds the image,
         force-recreates the container and verifies sha256 parity against the repo build.</li>
-      <li><code>sqlx::migrate!</code> embeds migrations in the binary, so a new <code>migrations/*.sql</code> file only takes
+      <li><code>sqlx::migrate!</code> embeds s in the binary, so a new <code>s/*.sql</code> file only takes
         effect at the next deploy — read it before it can run.</li>
       </ul>
 

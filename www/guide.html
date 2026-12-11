@@ -213,25 +213,22 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       <p class="lead">WorkflowSwift turns a captured lead or form entry into automated, multi-step follow-up: an
       incoming webhook creates an instance, the engine walks the steps, and each step can pull a
       dashboard Data Card, call an endpoint you own, notify a webhook, wait, or fork.</p>
-      <p>Base API: <code>https://workflowswift.com/api/v1</code> — all non-public endpoints need
-      <code>Authorization: Bearer &lt;token&gt;</code> from <code>POST /auth/login</code>. Health: <code>GET /api/v1/health</code>.</p>
       <h2 id="getting-started">Getting started</h2>
       <ol>
-      <li>Register at <code>https://app.workflowswift.com/register</code>. Your <strong>organization (tenant) is created
-         automatically</strong> — it carries its tenant slug (<code>account_slug</code>, the NOT NULL UNIQUE identifier),
-         the footer text (<code>footer_year</code> / <code>footer_company</code>) and your <strong>Hexomatic key</strong>.</li>
+      <li>Register at <code>https://app.workflowswift.com/register</code>. Your <strong>organization is created
+         automatically</strong>, ready for your team and your first workflow.</li>
       <li>You land on a dashboard pre-configured for the <strong>industry</strong> you picked at signup, with named
          <strong>Data Cards</strong> (dashboard widgets) already seeded.</li>
-      <li>Invite team members (<code>POST /users/invite</code>) — they join <strong>your</strong> tenant, with their own
-         password and role (<code>admin</code> / <code>member</code>).</li>
+      <li>Invite team members — they join <strong>your</strong> organization, with their own
+         password and role (admin or member).</li>
       </ol>
       <h2 id="tenancy-users-and-roles">Tenancy, users and roles</h2>
       <ul>
       <li>One tenant = one business account. Users, workflows, clients, leads, API keys and provider
         keys all belong to the tenant; reads are scoped to it server-side.</li>
-      <li><code>GET /users</code> returns only your tenant's users; <code>GET /users/team</code> lists team members.</li>
-      <li>The <strong>Admin area is only reachable by a super admin.</strong> Everyone else gets <code>403</code> from
-        <code>/api/v1/admin/*</code>, enforced at the API (not just hidden in the UI).</li>
+      <li>You see only your own organization's users and team members — nothing from another account.</li>
+      <li>The <strong>Admin area is only reachable by a super admin.</strong> Everyone else is refused, whether
+        they try through the screen or any other door.</li>
       </ul>
       <h2 id="workspaces">Workspaces</h2>
       <p>One business account can hold several <strong>workspaces</strong> — separate drawers for separate
@@ -257,7 +254,7 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         step, and a <strong>template</strong> (which installs as a workflow — see Templates below).</li>
       <li><strong>Step types</strong>: Data Card, AI Action, Notify, Delay/Wait, Fork, HTTP Request, Action,
         Render Video/Image/Audio, Condition, Webhook and Manual/Approval — and <strong>every one of them
-        executes</strong>. The API refuses any other step type (<code>POST /workflows/{id}/steps</code> answers <code>400</code>), so
+        executes</strong>. The platform refuses any other step type, so
         a step that cannot run can no longer be created. <strong>Research is retired</strong> for that reason: no path
         in this app performs a research call.</li>
       <li><strong>Export is retired</strong> (2026-10-02): the destinations it advertised — CSV download, Resend,
@@ -299,9 +296,9 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         It used to be a pass-through in that copy: the mirrored step did nothing, silently.</li>
       <li><strong>Notify</strong>: a step can post to a <strong>webhook</strong>, send <strong>email</strong>, or send <strong>sms</strong> — set it up for
         either, both, or just the webhook. What each channel does:</li>
-      <li><strong>Webhook</strong> POSTs <code>{message, data}</code> to the URL you put in the step's Recipient field, so the
+      <li><strong>Webhook</strong> posts your data to the URL you put in the step's Recipient field, so the
           receiving end gets the run's own item. Its URL goes through the same destination check as an
-          HTTP Request step, and a destination that answers non-2xx (or cannot be reached) fails the step —
+          HTTP Request step, and a destination that answers with an error (or cannot be reached) fails the step —
           the run history records the status and the reason, so a notification that did not go out is never
           reported as sent.</li>
       <li><strong>Email</strong> sends a message from the platform, and <strong>SMS</strong> sends a text. Both reach <strong>your
@@ -322,28 +319,23 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
           own provider — no credential is copied into n8n, and the mirrored graph stays activatable.</li>
       <li><strong>HTTP Request / Action / Render Video/Image/Audio</strong>: an HTTP Request or Action step calls the
         URL you configure, with the method you pick, and the run history records the status and the reply.
-        A Render step calls your provider's <code>endpoint</code> and logs the result under <strong>Renditions</strong> (provider,
+        A Render step calls your provider and logs the result under <strong>Renditions</strong> (provider,
         asset id and URL come from the provider's own response). Both refuse a destination that resolves
         inside the platform's own network — loopback, private or link-local addresses are never called —
         so a step can not be used to read an internal service.</li>
       <li><strong>Deploy to n8n</strong> (plan-gated) and <strong>run manually</strong>. A manual run creates an <strong>instance</strong> with
         traceable state, a step-by-step history and full execution logs.</li>
-      <li>The n8n copy is what an <strong>external</strong> caller triggers: <strong><code>POST</code></strong> the webhook path the deploy
-        response returns (<code>webhook_path</code>, and <code>webhook_method</code> names the verb — <code>POST</code>; the same path
-        answers a <code>GET</code> with a 404 that names POST). n8n answers <code>200 "Workflow was started"</code> as soon as
-        it accepts the trigger, so that caller never waits for the run. A run that then <strong>fails reports
-        itself</strong>: it appears in <strong>Instances</strong> as <code>failed</code>, and
+      <li>The n8n copy is what an <strong>external</strong> caller triggers: the deploy gives you a webhook
+        address, and calling it starts the run straight away — the caller never waits for the run to finish.
+        A run that then <strong>fails reports itself</strong>: it appears in <strong>Instances</strong> as <code>failed</code>, and
         its run history names the failing step and the reason the step gave. A run that <strong>succeeds</strong> is
         visible in n8n's own execution record and does not create an instance of its own.
-        The n8n copy goes through the <strong>same destination check</strong> as the in-process run: a step whose URL
-        resolves inside the platform's own network (loopback, private or link-local), is empty, or is an
-        n8n run-time expression is <strong>not</strong> deployed — the deploy (or the run that mirrors it) reports the
-        step and the reason and writes nothing to n8n, so n8n never calls a destination the app itself
-        would refuse.</li>
+        The n8n copy goes through the <strong>same destination check</strong> as the in-process run: a step whose
+        address is empty or points at a private address is <strong>not</strong> deployed, and the reason is reported, so
+        n8n never calls a destination the app itself would refuse.</li>
       <li><strong>Credits</strong>: charged per execution, and the amount comes from the workflow's tier
-        (<code>simple</code> = 2, <code>medium</code> = 3, <code>complex</code> = 5, <code>ai_enhanced</code> = 7 — the full table is in the
-        <code>deduct</code> response). Running out is refused by the API, not just warned about in the UI.
-        Check <code>GET /credits/balance</code>. Your plan's <strong>included credits are added to the
+        — the exact amount depends on the workflow's tier. Running out is refused, not just warned about.
+        Your plan's <strong>included credits are added to the
         workspace when it is created</strong>, so a new workspace can run its workflows from the start; the
         <strong>Credits</strong> screen shows the balance and is the one door for more (a credit-pack
         request — nothing is charged in the app, and our team adds the credits by hand).</li>
@@ -357,8 +349,7 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       than saving an empty file.</p>
       <h2 id="templates">Templates</h2>
       <ul>
-      <li>A template is a <strong>starting point for a workflow</strong>: <code>Install as Workflow</code> (<code>POST
-        /templates/{id}/install</code>) copies its steps into a new workflow of yours, which you can then edit
+      <li>A template is a <strong>starting point for a workflow</strong>: <code>Install as Workflow</code> copies its steps into a new workflow of yours, which you can then edit
         in the Builder. <code>Export JSON</code> downloads the template as a file, <code>Import JSON</code> creates a new
         private template from one.</li>
       <li>Every template step is a <strong>step type this app can actually run</strong>, and install copies it
@@ -366,7 +357,7 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         refused — on create, on import and on install — with the offending step named and the valid
         types listed, so an install can no longer produce a workflow made of steps that do nothing.</li>
       <li>A template's <strong>step 1 is the installed workflow's step 1</strong>, so the Data-Card rule holds here too:
-        a template whose first step (the lowest <code>sort_order</code>) is not a <strong>Data Card</strong> is refused — on
+        a template whose first step is not a <strong>Data Card</strong> is refused — on
         create, on import <strong>and</strong> on install — with the offending step and its type named, because the
         Builder would refuse to build that workflow. (Workflows this platform created itself with another
         first step — the inbound-capture <code>integration</code> — keep running and stay editable; the rule governs
@@ -385,13 +376,13 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         so the padlock badge is not just decoration.</li>
       </ul>
       <h2 id="surfaces">Surfaces</h2>
-      <p>A <strong>Surface</strong> is a named frontend/deployment target inside your tenant (website, mobile app,
-      chatbot, Alexa skill, kiosk): <code>GET/POST /surfaces</code> (name, slug, description).</p>
+      <p>A <strong>Surface</strong> is a named target inside your account — a website, mobile app, chatbot,
+      Alexa skill or kiosk you run.</p>
       <ul>
       <li>Surfaces are <strong>defined only in the admin panel</strong> — there is no standalone Surfaces page for
         regular users.</li>
       <li>Users instead get a <strong>surface selector / filter</strong> inside the editors, and workflows and leads
-        can be tagged with a surface (<code>surface_id</code>).</li>
+        can be tagged with a surface.</li>
       <li>Today the surface filter is applied by <strong>workflows</strong> and <strong>leads</strong>; content, templates,
         exports and prospecting do not filter by surface yet.</li>
       </ul>
@@ -412,8 +403,8 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         <em>Scan for mentions</em> therefore tells you it is not connected and returns nothing. It does <strong>not</strong>
         show illustrative mentions any more — the previous behaviour invented platforms, URLs, snippets and
         sentiment scores.</li>
-      <li>Data flow is <code>extension / API / n8n → dashboard display → optionally feeds a workflow</code>.
-        Custom metrics come in through <code>POST /dashboard/push-widget-data</code> with a metric key.</li>
+      <li>Data flows from your extension, your own tools or n8n into the dashboard display, and can feed a
+        workflow. Custom metrics can be pushed in with a metric key.</li>
       <li>Your tenant has one tab per industry you have selected; the dashboard also exposes live stats,
         an activity timeline and per-workspace views.</li>
       </ul>
@@ -430,38 +421,32 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       <tbody>
       <tr>
       <td><strong>API Keys</strong></td>
-      <td><code>POST /api-keys</code> — generated by WorkflowSwift, stored hashed, and readable again with your password</td>
+      <td>Generated by WorkflowSwift, stored safely, and readable again with your password</td>
       <td>Calling WorkflowSwift programmatically</td>
       </tr>
       <tr>
       <td><strong>Provider Keys</strong></td>
-      <td><code>POST /provider-keys</code> — <strong>yours</strong>, from OpenAI / Resend / SendGrid / social etc.</td>
+      <td><strong>Yours</strong>, from OpenAI / Resend / SendGrid / social etc.</td>
       <td>Letting WorkflowSwift call <em>your</em> third-party providers</td>
       </tr>
       </tbody>
       </table>
       </div>
       <ul>
-      <li><strong>Bring your own keys (BYOK).</strong> Every third-party key is entered by <strong>you</strong> in the app, at
-        tenant level; it is never a global paste by an admin and never env-var-only.</li>
-      <li>Provider keys are returned <strong>masked</strong> (<code>sk-…161</code>) by every read endpoint — the raw value is
-        never sent back.</li>
-      <li><strong>Every stored credential is encrypted at rest</strong>, the Hexomatic enrichment key included
-        (<code>GET/PUT /accounts/hexomatic-key</code>). It is sealed with the app's master key
-        (<code>enc:v1:</code>, AES-256) before it reaches the database, opened only to build the mask the
-        screen shows, and is never part of the account record a read endpoint returns. Clearing the
+      <li><strong>Bring your own keys (BYOK).</strong> Every third-party key is entered by <strong>you</strong> in the app, on
+        your own account; it is never a global paste by an admin.</li>
+      <li>Provider keys are shown <strong>masked</strong> (<code>sk-…161</code>) — the full value is
+        never sent back to a screen.</li>
+      <li><strong>Every stored credential is encrypted at rest</strong>, the Hexomatic enrichment key included.
+        It is sealed before it reaches the database and opened only to show the masked preview. Clearing the
         field deletes it; an empty field means no key.</li>
-      <li><strong>API keys authenticate.</strong> Send the raw key (<code>workflowswift_&#8230;</code>) as the
-        <code>Authorization: Bearer</code> header value (the same header the login JWT uses). Press
+      <li><strong>API keys authenticate.</strong> Press
         <strong>View</strong> or <strong>Copy</strong> on the API Keys screen — one click, no password, and every
         view is recorded — to get the same key again at any time. <strong>Regenerate</strong> replaces it in one action and the previous key
         stops working immediately. The <em>Integration keys</em> listed under it (webhook secrets, surface
-        tokens) are records for webhooks and embeds — no API call authenticates with them.</li>
-      <li>A key honours the row it was minted with: <code>is_active = false</code> or an <code>expires_at</code> in the past is
-        refused with <code>401</code>; <code>permissions</code> (<code>[]</code> = full account scope, <code>["read"]</code> = read-only, <code>"*"</code> =
-        everything) is enforced per request, so a read-only key gets <code>403</code> on a write; <code>last_used_at</code> is
-        stamped on every successful use. Minting is gated by your plan (<code>api_access</code>, <code>max_api_keys</code> -&gt;
-        <code>402</code> without them).</li>
+        tokens) are records for webhooks and embeds — nothing authenticates with them.</li>
+      <li>A key you deactivate or let expire is refused. A key can be full access or read-only, and its last
+        use is recorded. Minting new keys is gated by your plan.</li>
       <li><strong>This is the credential the Chrome extension uses</strong> (see <em>Chrome extension - Swift Market
         Intel</em> below): extension Options -&gt; <em>API token</em>.</li>
       </ul>
@@ -469,9 +454,7 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       <p><strong>MCP</strong> is the open standard an AI client &mdash; Claude Code, Cursor, Hermes, or your own
       agent &mdash; speaks to read your business data. WorkflowSwift runs one on the fleet server, so you do not
       install anything: you paste one endpoint and one key into the client and it can read this workspace. It is
-      <strong>read-only</strong> &mdash; every tool is a SELECT, there is no write tool and no free-form SQL
-      door, and operator-wide tools are refused for a workspace credential, so an assistant cannot change or
-      delete anything.</p>
+      <strong>read-only</strong> &mdash; it can only read your data; it can never change or delete anything.</p>
       <p><strong>Where it is in the console:</strong> <strong>MCP</strong> sits in the navigation directly above
       <strong>Profile</strong> (this app has no separate Settings screen &mdash; Profile is the account page),
       labelled exactly <strong>MCP</strong>. The screen carries four things:</p>
@@ -487,10 +470,10 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         <li><strong>What it can read</strong> &mdash; one line per read-only tool, named exactly as the client
         sees it: leads, clients, workflows, workflow instances, templates, dashboards, instance steps, widgets,
         renditions, credit transactions, industries, portfolio companies and account plans. Each entity answers
-        a <code>_summary</code> or a <code>_search</code>, and every answer holds only this workspace&rsquo;s
+        a list or a search, and every answer holds only this workspace&rsquo;s
         rows.</li>
         <li><strong>Connect</strong> &mdash; a ready-made client configuration block with this endpoint and an
-        <code>Authorization: Bearer</code> line where your key goes; <strong>Copy config</strong> puts it on
+        <code>Authorization</code> line where your key goes; <strong>Copy config</strong> puts it on
         your clipboard.</li>
       </ul>
       <p>If the token block says you have no active key, create one on the <strong>API Keys</strong> screen and
@@ -498,24 +481,16 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       cannot reach the server, check that the key is the one this screen shows: a regenerated or revoked key
       stops working immediately, by design.</p>
       <h2 id="plans-and-limits">Plans and limits</h2>
-      <p>Plan limits are enforced <strong>at the API</strong> (<code>402 Payment Required</code> when you exceed them) and can be
-      set per plan by an admin: <code>max_workflows</code>, <code>max_templates</code>, <code>max_instances</code>, <code>max_users</code>,
-      <code>max_automations</code>, <code>max_integrations</code>, <code>max_api_keys</code>, <code>max_clients</code>, <code>max_portfolio</code>,
-      <code>max_tags</code>, <code>max_industries</code>, <code>retention_days</code>, plus the on/off features enforced by a gate —
-      <code>n8n_deploy</code>, <code>api_access</code>. <code>-1</code> (or <code>unlimited</code>) means unlimited.</p>
-      <p>Three more on/off entries — <code>priority_support</code> ("Priority email and chat support"),
-      <code>dedicated_support</code> ("Dedicated account manager") and <code>sla_guarantee</code> ("Service level agreement
-      guarantee") — are <strong>not enforced by code and are not meant to be</strong>. They record which plan promises
-      what to the support team, and they are honoured by the support process, not by an API check.</p>
-      <p><strong>Retired plan features (2026-10-02).</strong> <code>csv_export</code>, <code>webhook_export</code> and <code>google_sheets</code> are no
-      longer plan features. They were listed as included on every plan, but nothing in this app ever
-      produced a CSV, pushed an export over a webhook, or could reach Google Sheets — so they promised
-      something you would never have received. Export itself was retired as a workflow step on the same
-      day (see <em>Export is retired</em> above). <code>custom_branding</code> ("White-label branding options"),
-      <code>audit_logs</code> ("Access to audit log history") and <code>custom_reports</code> ("Custom report builder access")
-      were retired in the same pass for the same reason: no branding renderer, no audit history (the
-      audit table is empty and nothing writes to it) and no report builder exist anywhere in the product.
-      A plan feature now exists only where the app actually enforces it.</p>
+      <p>Plan limits — how many workflows, templates, instances, users, automations, integrations, API keys,
+      clients, portfolio companies, tags and industries a workspace may hold, plus how long its history is
+      kept — are set per plan by an admin and enforced by the platform. A limit of <code>unlimited</code>
+      means no cap.</p>
+      <p>Three support promises — priority email and chat support, a dedicated account manager, and a
+      service-level guarantee — are <strong>honoured by our support process</strong>, not by code.</p>
+      <p><strong>Retired plan features (October 2026).</strong> CSV and webhook export, Google Sheets,
+      white-label branding, audit logs and a custom report builder were removed from plans because the
+      app never actually delivered them. A plan feature now exists only where the app actually enforces
+      it.</p>
       <p>Your tier today:</p>
       <div class="table-scroll">
       <table>
@@ -668,24 +643,18 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       Save your branding first &mdash; an unsaved logo or name is not in the frame yet.</p>
       <p>Press <strong>Save branding</strong>. From then on every transactional email this account sends — the welcome /
       login-credentials mail, team invitations, password resets, purchase confirmations and workflow
-      notifications — opens with your logo and name. The logo is served from your own account's public URL
-      (<code>GET /api/v1/branding/logo/{account_id}</code>), which is what lets a mail client load it. Until
+      notifications — opens with your logo and name. The logo is served from your own account, which is what
+      lets a mail client load it. Until
       you set a name or a logo the mail carries the WorkflowSwift wordmark and name instead, because
       branding is per account.</p>
-      <div class="note">The older <em>account-level</em> white-label fields were a different thing and are
-      still retired: the logo, brand-name and colour columns those held were <strong>dropped on
-      2026-10-02</strong>, and the "Custom Branding" plan feature that promised white-labelling was retired
-      the same day. <strong>The Email Branding screen above is the supported way to brand your mail.</strong>
-      The footer text on your account (<code>footer_year</code> / <code>footer_company</code>) <em>is</em>
-      real and settable through <code>PUT /api/v1/accounts</code>.</div>
+      <div class="note">The older account-level white-label fields were a different thing and are now
+      retired. <strong>The Email Branding screen above is the supported way to brand your mail.</strong></div>
 
       <h2 id="integrations">Integrations</h2>
       <ul>
-      <li><strong>CoreSwift spoke</strong>: <code>GET /integrations/coreswift/status</code> reports whether your CoreSwift key is
-        connected, <code>GET /integrations/coreswift/lists</code> proxies the CoreSwift list catalogue, and
-        <code>POST /integrations/coreswift/push</code> pushes captured leads manually. The key itself is stored per
-        account through the provider-key surface (<code>GET/POST /api/v1/provider-keys</code>) — the credential store
-        every delivery path in this app reads.</li>
+      <li><strong>CoreSwift connection</strong>: the Integrations screen reports whether your CoreSwift key is
+        connected, and lets you push captured leads to CoreSwift manually. Your key is stored safely on your
+        own account.</li>
       <li><strong>CoreSwift lead sync — one switch, on the Integrations screen</strong>: the CoreSwift
         card is the first one on the <strong>Integrations</strong> screen. Create a lead-delivery key inside
         your CoreSwift account (<strong>Integration Center → Lead-delivery keys</strong>), paste it on that
@@ -714,34 +683,24 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         <strong>CoreSwift</strong> column on every row. <em>Sent</em> means the person reached your CRM;
         <em>Failed</em> prints CoreSwift's own reason beside it, and the delivery is retried on its own;
         <em>Skipped</em> says why nothing was sent (for example CoreSwift is not connected); a dash means no
-        attempt was made — lead sync was off when that lead arrived. The same outcome is on the lead through
-        the API as <code>coreswift_sync_status</code>, <code>coreswift_sync_detail</code> and
-        <code>coreswift_synced_at</code>.</li>
-      <li><strong>Integration targets</strong> (<code>/integration-targets</code>) are the configured destinations a run can push
-        to. A target routes by EITHER a literal <code>webhook_url</code> OR a <code>provider_preset</code> chosen from the
-        provider catalogue (<code>GET /provider-presets</code>); the admin console's <strong>Integrations →
-        Integration Targets</strong> panel sets either, and the dispatch uses the preset's <code>base_url</code> when the
-        target has no webhook URL. What is still NOT wired is a step's binding to a target: the <strong>Builder
-        has no target picker and the steps API accepts no binding field</strong>, so a workflow you build in the
-        app does not dispatch to a target.</li>
-      <li><strong>Retired 2026-10-02</strong>: the per-user "Integration Center" store
-        and its routes. <code>GET</code>/<code>POST /api/v1/integrations</code>, <code>GET
-        /api/v1/integrations/native</code>, <code>POST /api/v1/integrations/native/{provider}</code>, <code>DELETE
-        /api/v1/integrations/{provider}</code> and <code>POST /api/v1/integrations/health-check</code> are gone (404);
-        provider credentials live only in the account's provider-key store, the one every delivery path
-        reads.</li>
-      <li><strong>Incoming webhook</strong>: <code>POST /api/v1/incoming</code> is what other Swift tools push leads to. It is
-        protected by an internal key.</li>
+        attempt was made — lead sync was off when that lead arrived.</li>
+      <li><strong>Integration targets</strong> are the configured destinations a run can push to. Each target routes
+        either to a web address you type, or through a provider you pick from the catalogue; the admin console's
+        <strong>Integrations → Integration Targets</strong> panel sets either one. Note: the Builder does not yet
+        have a target picker, so a workflow you build in the app does not dispatch to a target.</li>
+      <li><strong>Retired</strong>: the older per-user "Integration Center" store was removed; provider
+        credentials now live only in the account's provider-key store, the one every delivery path reads.</li>
+      <li><strong>Incoming webhook</strong>: other Swift tools push leads into WorkflowSwift through a protected
+        incoming webhook.</li>
       </ul>
       <h2 id="tag-free-account">Tag → free account</h2>
       <p>When a lead is given one of this app's <strong>&lt;App&gt; — Free</strong> system tags in FunnelSwift (for example
       <code>WorkflowSwift — Free</code>), FunnelSwift asks WorkflowSwift to create a <strong>free account</strong> for that lead,
       using the lead's own name and email. WorkflowSwift then emails the new user their login details, so
       they can sign in and upgrade here whenever they are ready.</p>
-      <p>The switch is in the admin console under <strong>Admin → Settings → Tag → free account</strong>
-      (<code>admin_settings.provision_from_tags_enabled</code>). It <strong>ships ON</strong>, so a tagged lead gets an account
-      immediately; turn it off and the receiver refuses the request
-      (<code>403 refused / provisioning_disabled</code>) and creates nothing. Tagging the same lead twice does <strong>not</strong>
+      <p>The switch is in the admin console under <strong>Admin → Settings → Tag → free account</strong>.
+      It <strong>ships ON</strong>, so a tagged lead gets an account immediately; turn it off and the request is
+      refused and nothing is created. Tagging the same lead twice does <strong>not</strong>
       create a duplicate account — the second attempt is recognised by email and ignored. The entry plan is
       chosen next to the switch. The account is created here, in the destination app, so the lead signs in
       at the app they actually want and upgrades on this app's own plans.</p>
@@ -752,25 +711,18 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
         behind the CDN cache). Install guide: <code>/swift-market-intel-extension.html</code>.</li>
       <li><strong>Install</strong>: unpack the zip, then <code>chrome://extensions</code> → Developer mode → <em>Load unpacked</em> →
         pick the folder containing <code>manifest.json</code>. Not on the Chrome Web Store, so updates are manual.</li>
-      <li><strong>Connect</strong>: extension Options → paste your API token → leave <strong>API Base URL</strong> at
-        <code>https://workflowswift.com/api/v1</code> → <em>Test Connection</em> → Save.</li>
+      <li><strong>Connect</strong>: extension Options → paste your API token → leave the <strong>API Base URL</strong> as
+        it is → <em>Test Connection</em> → Save.</li>
       <li><strong>Collect</strong>: open a supported listing → extension icon → <em>Scrape Current Page</em> →
         <em>Send to WorkflowSwift</em>. Supported: Etsy, Amazon, eBay, Facebook Marketplace, Shopify,
         Alibaba, AliExpress, Craigslist, Pinterest, TikTok, Instagram, Yelp, Google Maps.</li>
       <li><strong>Sending costs 1 credit</strong> per run (charged to the account the key belongs to). A trigger aimed at
-        a workflow that belongs to a <em>different</em> account is refused with <code>403</code>, an unknown one with <code>404</code>
-        — the target is resolved against your own workflows first, so one tenant cannot fire another's.</li>
-      <li><strong>Endpoints it uses</strong> (all under <code>/api/v1</code>, <code>Authorization: Bearer &lt;token&gt;</code>):
-        <code>GET /bridge/commands</code>, <code>GET /bridge/status</code>, <code>POST /workflows/trigger</code>,
-        <code>POST /bridge/ingest</code>, and <code>POST /bridge/commands/ack</code> — after the
-        extension runs a command it polled, it reports the outcome back
-        (<code>{command_id, status: "completed"|"failed", result}</code>) and the server stamps that
-        command <code>acknowledged_at</code> with the result, scoped to your own account (an id
-        belonging to another tenant is answered <code>404</code>).</li>
-      <li><strong>History</strong>: 1.1.0 shipped <code>API Base URL = https://workflowswift.com/api</code> (no <code>/v1</code>), so every
-        call returned 404 while <em>Test Connection</em> still reported success. Fixed in 1.2.0, which also
-        drops the <code>&lt;all_urls&gt;</code> host permission (it was listed next to the explicit marketplace
-        origins) and moves the base URL into one shared <code>config.js</code>.</li>
+        a workflow that belongs to a <em>different</em> account is refused, and an unknown one is reported as
+        not found — the target is resolved against your own workflows first, so one account cannot fire
+        another's.</li>
+      <li><strong>Updates</strong>: version 1.2.0 fixes a connection issue from 1.1.0 (where the extension's
+        Test Connection could report success while calls still failed) and tightens the permissions the
+        extension asks for.</li>
       </ul>
       <h2 id="prospecting">Prospecting — finding businesses to reach out to</h2>
       <p>Prospecting searches for real businesses (by industry, city and state) and can add what the
@@ -799,7 +751,7 @@ html[data-theme="light"] a.section-title:hover{background:rgba(0,0,0,0.04)}
       <p>Above <strong>Recent mail</strong> there is a <strong>Search subject, sender or text</strong> box. Type part of a subject, an address or a phrase from the opening of the message and the list narrows as you type (press Enter to search at once); capitals do not matter. A search that finds nothing says <strong>No mail matches &ldquo;&hellip;&rdquo;</strong> and offers <strong>Clear the search</strong>, so a filtered list is never shown as an empty inbox; <strong>Clear search</strong> beside the box restores the full list. Reading and answering the whole thread happens in the mail client at <a href="https://inbox.workflowswift.com" target="_blank" rel="noopener">inbox.workflowswift.com</a>, which is the same account.</p>
 
       <h2 id="support">Support</h2>
-      <p>Contact David via Telegram. Tickets: <code>GET/POST /tickets</code>.</p>
+      <p>Contact David via Telegram, or open a ticket from the <strong>Tickets</strong> screen.</p>
 
     </div>
   </div>
