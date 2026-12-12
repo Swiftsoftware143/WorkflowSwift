@@ -191,6 +191,7 @@ const App = () => {
           ${NAV.map(n => html`<button class="nav-item ${S.current===n.id?'active':''}" onClick=${()=>setView(n.id)}><span>${n.icon}</span> ${n.label}</button>`)}
           <a class="nav-item" href="/integrations.html" style="text-decoration:none"><span>🔌</span> Integrations</a>
           <a class="nav-item" id="guide-link" href="/guide.html" style="text-decoration:none"><span>📖</span> User Guide</a>
+          <a class="nav-item" id="extension-guide-link" href="https://workflowswift.com/swift-market-intel-extension.html" target="_blank" rel="noopener" style="text-decoration:none"><span>🧭</span> Market Intel extension</a>
           <a class="nav-item" id="api-docs-link" href="/api-docs.html" target="_blank" rel="noopener" style="text-decoration:none"><span>🧩</span> API Reference</a>
           <a class="nav-item" id="roadmap-link" href="/roadmap.html" style="text-decoration:none"><span>🗺</span> Roadmap</a>
           <a class="nav-item" id="updates-link" href="/updates.html" style="text-decoration:none"><span>✨</span> What's new</a>

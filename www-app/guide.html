@@ -740,9 +740,10 @@
       at the app they actually want and upgrades on this app's own plans.</p>
       <h2 id="chrome-extension-swift-market-intel">Chrome extension — Swift Market Intel</h2>
       <ul>
-      <li><strong>Download</strong>: <code>https://workflowswift.com/swift-market-intel-extension-1.2.0.zip</code>
-        (rolling alias <code>/swift-market-intel-extension.zip</code>; pin the versioned file — the alias can lag
-        behind the CDN cache). Install guide: <code>/swift-market-intel-extension.html</code>.</li>
+      <li><strong>The full guide is its own page</strong>: <a href="https://workflowswift.com/swift-market-intel-extension.html" target="_blank" rel="noopener">Swift Market Intel — browser extension</a>
+        — install, get a key, test the connection, day-to-day use, privacy and troubleshooting.</li>
+      <li><strong>Download</strong>: <code>/api/v1/extension.zip</code> (the versioned build and a rolling
+        <code>/swift-market-intel-extension.zip</code> alias are also published; pin the versioned file if you need a fixed build).</li>
       <li><strong>Install</strong>: unpack the zip, then <code>chrome://extensions</code> → Developer mode → <em>Load unpacked</em> →
         pick the folder containing <code>manifest.json</code>. Not on the Chrome Web Store, so updates are manual.</li>
       <li><strong>Connect</strong>: extension Options → paste your API token → leave the <strong>API Base URL</strong> as
@@ -754,9 +755,9 @@
         a workflow that belongs to a <em>different</em> account is refused, and an unknown one is reported as
         not found — the target is resolved against your own workflows first, so one account cannot fire
         another's.</li>
-      <li><strong>Updates</strong>: version 1.2.0 fixes a connection issue from 1.1.0 (where the extension's
-        Test Connection could report success while calls still failed) and tightens the permissions the
-        extension asks for.</li>
+      <li><strong>Updates</strong>: the current build is <strong>1.2.3</strong>. It fixed the 1.1.0 connection issue (where
+        <em>Test Connection</em> could report success while calls still failed) and tightened the permissions the
+        extension asks for. Updates are manual — re-download and press <em>Reload</em> on <code>chrome://extensions</code>.</li>
       </ul>
       <h2 id="prospecting">Prospecting — finding businesses to reach out to</h2>
       <p>Prospecting searches for real businesses (by industry, city and state) and can add what the
@@ -806,6 +807,6 @@ function closeMobile() {
 
 
 
-<section class="navx-rel" aria-labelledby="navx-rel-h"><h2 id="navx-rel-h">Keep exploring WorkflowSwift</h2><ul><li><a href="/swift-market-intel-extension.html">Market Intel extension</a></li><li><a href="/pricing.html">Pricing</a></li><li><a href="/">Home</a></li><li><a href="/terms.html">Terms of Service</a></li></ul></section>
+<section class="navx-rel" aria-labelledby="navx-rel-h"><h2 id="navx-rel-h">Keep exploring WorkflowSwift</h2><ul><li><a href="https://workflowswift.com/swift-market-intel-extension.html" target="_blank" rel="noopener">Market Intel extension</a></li><li><a href="/pricing.html">Pricing</a></li><li><a href="/">Home</a></li><li><a href="/terms.html">Terms of Service</a></li></ul></section>
 </body>
 </html>
