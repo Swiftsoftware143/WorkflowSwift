@@ -1,8 +1,11 @@
 use axum::{
     extract::{Request, State},
+    http::StatusCode,
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
+    Json,
 };
+use serde_json::json;
 
 use super::models::Claims;
 use crate::error::AppError;
@@ -24,6 +27,34 @@ use crate::AppState;
 // is the `public_routes` sub-router in `src/routes.rs`, which carries no auth layer at all: a route
 // is public by being registered THERE, never by appearing in a list here. The pin test below fails
 // if an auth-skip list is added back.
+
+// ARCHITECTURE 4.14 — a machine credential never touches money (David, 2026-12-11). A durable
+// API key is a long-lived string that lives in a script or a Zap; commissions and billing move real
+// money, so a finance route is refused to a key caller with a 403 that says so in a sentence.
+//
+// The paths below are the nest-STRIPPED shape `auth_middleware` is handed (see the note above):
+// `/api/v1/credits/balance` arrives here as `/credits/balance`. Admin money routes
+// (`/admin/invoices`, `/admin/credit-packages`, `/admin/billing-settings`,
+// `/admin/accounts/{id}/credits`) are not listed because an API key can never reach them: a key is
+// always minted `perm_is_super_admin = false` (`api_key_auth::authenticate`), so the admin surface
+// is structurally key-closed. Plans stay open — configuring a plan moves no money.
+const FINANCE_PREFIXES: &[&str] = &[
+    "/credits",            // credit ledger: balance, transactions, packages, rollover, deduct
+    "/invoices",           // the customer's invoice read door
+    "/checkout",           // create/status/sessions
+    "/payment-providers",  // BYOK payment credentials
+    "/payment-processors", // processor slots + test
+    "/provider-keys",      // live provider credentials (ARCHITECTURE 4.14)
+];
+
+/// The sentence every finance refusal answers with, shared so a test can pin it.
+const MONEY_ROUTE_REFUSAL: &str =
+    "This route moves money, so it cannot be called with an API key. \
+Sign in to the console and use the screen instead.";
+
+fn is_finance_path(path: &str) -> bool {
+    FINANCE_PREFIXES.iter().any(|p| path.starts_with(p))
+}
 
 pub async fn auth_middleware(
     State(state): State<AppState>,
@@ -53,11 +84,30 @@ pub async fn auth_middleware(
     // shipped Chrome extension presents them: a `workflowswift_` API key, or a
     // JWT. Each path is verified independently; neither weakens the other.
     let method = req.method().clone();
-    let claims = if super::api_key_auth::is_api_key(token) {
+    let is_key = super::api_key_auth::is_api_key(token);
+    let claims = if is_key {
         super::api_key_auth::authenticate(&state, token, &method).await?
     } else {
         verify_token(token, &state.config.jwt_secret).map_err(|_| AppError::Unauthorized)?
     };
+
+    // ARCHITECTURE 4.14 — a machine credential never touches money. The key has just been
+    // authenticated (a live `api_keys` row resolved), so a finance path is refused now with a
+    // 403 that says so in a sentence. A console session (JWT) carries no such restriction.
+    if is_key && is_finance_path(&path) {
+        tracing::warn!(
+            path = %path,
+            "refused a finance route for an API key — money routes need a signed-in person"
+        );
+        return Ok((
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": MONEY_ROUTE_REFUSAL,
+                "status": 403
+            })),
+        )
+            .into_response());
+    }
 
     // A signature only proves the token was minted by us — not that the account it
     // names still exists. Signatures also outlive their account for the token's whole
@@ -340,7 +390,9 @@ async fn api_key_owner_is_super_admin(state: &AppState, sub: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{session_predates_password_change, super_admin_claim_outranks_row};
+    use super::{
+        is_finance_path, session_predates_password_change, super_admin_claim_outranks_row,
+    };
     /// The reported defect (kanban t_28184826): this app's platform authority is the
     /// `perm_is_super_admin` flag carried in the token, read by every admin handler. Demoting a
     /// super admin (`UPDATE users SET perm_is_super_admin = false`) left the existing token holding
@@ -401,5 +453,39 @@ mod tests {
         // A session that cannot prove it is newer is refused rather than trusted.
         assert!(session_predates_password_change(None, Some(2_000)));
         assert!(!session_predates_password_change(None, None));
+    }
+
+    /// ARCHITECTURE 4.14 — a machine credential never touches money. The money surfaces this app
+    /// exposes to a key are refused; everything else (including the plan catalogue, which moves no
+    /// money) stays open. Paths are the nest-stripped shape the middleware is handed.
+    #[test]
+    fn finance_paths_are_refused_and_the_catalogue_stays_open() {
+        for p in [
+            "/credits/balance",
+            "/credits/deduct",
+            "/invoices",
+            "/checkout/create",
+            "/checkout/sessions",
+            "/payment-providers",
+            "/payment-processors",
+            "/provider-keys",
+        ] {
+            assert!(
+                is_finance_path(p),
+                "{p} moves money and must be refused to a key"
+            );
+        }
+        for p in [
+            "/plans",
+            "/plans/free",
+            "/workflows",
+            "/auth/me",
+            "/available-providers",
+        ] {
+            assert!(
+                !is_finance_path(p),
+                "{p} is not money and must stay open to a key"
+            );
+        }
     }
 }

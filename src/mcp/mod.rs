@@ -26,7 +26,8 @@
 //! ## What this door never exposes
 //!
 //! `api_keys`, `user_api_keys`, `n8n_account_config`, `provider_keys`, `webhooks`,
-//! `integration_targets.api_key`, `credit_transactions`, `account_erasures` — no tool reads them.
+//! `integration_targets.api_key`, `credit_transactions`, `invoices`, `account_erasures` — no tool
+//! reads them (ARCHITECTURE 4.14: invoices are a money surface, so the read tool was removed).
 //! The WRITE tools (kanban t_bb4d4d33) are the five entities' create/update/archive, and the
 //! parity tools (kanban t_8df5d174, [`parity`]) add the action and CRUD families that close the
 //! "every UI action reachable by key" rule. Nothing can close or erase an account.
@@ -182,7 +183,7 @@ pub fn build_door(state: &AppState) -> Door {
          or writes only the account that key belongs to and no tool takes a workspace argument. \
          Reads cover workflows and their steps, runs, pending triggers, templates, dashboards, \
          clients, leads, competitors, brand monitors, tickets, automations, integration \
-         destinations and invoices. Writes are create/update/archive for workflows, templates, \
+         destinations. Writes are create/update/archive for workflows, templates, \
          dashboards, clients, tags, leads, competitors, brand monitors, tickets and automations, \
          plus the action families: run a workflow, settle a waiting run step, run an automation, \
          import a template, create a rendition, and prospect search/enrich. Archive is always soft \

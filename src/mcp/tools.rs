@@ -637,48 +637,6 @@ pub fn registry(pool: PgPool) -> Registry {
         },
     );
 
-    // ── invoices ───────────────────────────────────────────────────────────────────────────────
-    let p = pool.clone();
-    reg = reg.with_fn(
-        ToolSpec::read(
-            "workflowswift_list_invoices",
-            "List this account's OWN invoices, newest first: { count, items: [{ id, amount (decimal \
-             string), status, due_date, paid_at, created_at, plan }] }. No payment reference, \
-             provider session id or card detail is stored or returned. A zero here is a real zero \
-             — an account with no raised invoice has none. Read-only.",
-        )
-        .min_role(Role::ReadOnly)
-        .schema(list_schema(json!({}))),
-        move |ctx, args| {
-            let pool = p.clone();
-            Box::pin(async move {
-                let limit = ctx.limit(args.get("limit"), 25, 100);
-                let row: Value = sqlx::query_scalar(
-                    "select json_build_object('count', json_array_length(a.items), 'items', a.items) \
-                     from ( \
-                       select coalesce(json_agg(json_build_object( \
-                           'id', v.id, 'amount', v.amount::text, 'status', v.status, \
-                           'due_date', v.due_date, 'paid_at', v.paid_at, \
-                           'created_at', v.created_at, 'plan', p.name \
-                         ) order by v.created_at desc), '[]'::json) as items \
-                       from ( \
-                         select * from invoices \
-                          where tenant_id::text = any($2::text[]) \
-                          order by created_at desc limit $1 \
-                       ) v \
-                       left join plan_tiers p on p.id = v.plan_id \
-                     ) a",
-                )
-                .bind(limit)
-                .bind(scope_ids(&ctx))
-                .fetch_one(&pool)
-                .await
-                .map_err(|e| ToolError::Internal(format!("list_invoices: {e}")))?;
-                Ok(row)
-            })
-        },
-    );
-
     // ── WRITE TOOLS (kanban t_bb4d4d33) ────────────────────────────────────────────────────────
     //
     // Five entities, three verbs each (create/update/archive): workflows, templates, dashboards,
@@ -1793,7 +1751,7 @@ mod tests {
     /// `#[tokio::test]` because a lazy pool is created inside a Tokio context, and every tool
     /// captures one even though this test never touches the database.
     #[tokio::test]
-    async fn the_registry_is_ten_reads_plus_fifteen_writes() {
+    async fn the_registry_matches_the_expected_read_and_write_tools() {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy("postgres://nobody:nobody@127.0.0.1:1/nothing")
             .expect("lazy pool");
@@ -1807,7 +1765,6 @@ mod tests {
             "workflowswift_list_clients",
             "workflowswift_list_dashboards",
             "workflowswift_list_integrations",
-            "workflowswift_list_invoices",
             "workflowswift_list_my_templates",
             "workflowswift_list_research_items",
             "workflowswift_list_runs",
