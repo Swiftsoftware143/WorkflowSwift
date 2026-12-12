@@ -1728,6 +1728,81 @@ pub async fn reset_password(
     ))
 }
 
+/// The body of `POST /api/v1/auth/set-password`.
+#[derive(Debug, serde::Deserialize)]
+pub struct SetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+/// `POST /api/v1/auth/set-password` — the affiliate claim arm (2026-12-12).
+///
+/// The affiliate receiver's claim email links here (`/set-password?t=<token>`). This handler
+/// consumes the single-use setup token that receiver minted (the SAME `password_resets` table a
+/// reset uses, stored as a digest) and writes the owner's FIRST password. The consume + password
+/// write happen in ONE transaction, so a double-submit cannot set two passwords (contract §6).
+pub async fn set_password(
+    State(state): State<AppState>,
+    Json(req): Json<SetPasswordRequest>,
+) -> ApiResult<impl IntoResponse> {
+    if req.new_password.len() < 6 {
+        return Err(AppError::Validation(
+            "New password must be at least 6 characters".to_string(),
+        ));
+    }
+
+    let reset = sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            Uuid,
+            String,
+            chrono::DateTime<chrono::Utc>,
+            bool,
+            chrono::DateTime<chrono::Utc>,
+        ),
+    >(
+        "SELECT id, user_id, token, expires_at, used, created_at FROM password_resets \
+         WHERE token = $1 AND used = false AND expires_at > NOW()",
+    )
+    // The column holds the digest: hash what the caller presents so the mailed raw token matches.
+    .bind(crate::security::reset_token::hash(&req.token))
+    .fetch_optional(&state.db)
+    .await?;
+
+    let Some(reset) = reset else {
+        return Err(AppError::BadRequest(
+            "Invalid or expired setup token".to_string(),
+        ));
+    };
+
+    let new_hash = argon2_hash(req.new_password.clone()).await?;
+
+    // Consume the token and write the hash in ONE transaction (contract §6).
+    let mut tx = state.db.begin().await?;
+    sqlx::query(
+        "UPDATE users SET password_hash = $1, password_undelivered = false, \
+                sessions_valid_from = NOW(), updated_at = NOW() \
+           WHERE id = $2",
+    )
+    .bind(&new_hash)
+    .bind(reset.1)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query("UPDATE password_resets SET used = true, used_at = NOW() WHERE id = $1")
+        .bind(reset.0)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::OK,
+        Json(json!({"message": "Password set successfully"})),
+    ))
+}
+
 /// The body of `POST /api/v1/auth/close-account`.
 #[derive(Debug, serde::Deserialize)]
 pub struct CloseAccountRequest {

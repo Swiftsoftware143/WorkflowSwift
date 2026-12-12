@@ -60,6 +60,13 @@ pub enum CredentialDelivery {
     ///     swallowed: the caller (the checkout webhook) turns it into a 5xx so the payment provider
     ///     retries — the buyer's only way back in.
     AfterTheSend,
+    /// THE CREDENTIAL IS A CLAIM LINK the caller mints and mails itself (the affiliate provisioning
+    /// receiver, 2026-12-12). Three things follow:
+    ///   * the committed row carries `password_hash = ''` (the `has_password == false` marker), so
+    ///     login refuses until the owner claims via `/set-password`;
+    ///   * NO welcome mail is sent here — the caller's "claim your account" mail is the ONLY mail;
+    ///   * no hash is stored after any send — the `/set-password` handler writes it.
+    ViaClaimLink,
 }
 
 /// Everything [`create_account`] needs.
@@ -392,6 +399,7 @@ pub async fn create_account(
     let committed_password_hash = match a.credential_delivery {
         CredentialDelivery::WithTheAccount => a.password_hash,
         CredentialDelivery::AfterTheSend => "",
+        CredentialDelivery::ViaClaimLink => "",
     };
     // The owner row. The `users_aid_email_key` arm is KEPT even though the advisory lock above is
     // what makes ONE address ONE login in this app: it is the mapping that turns a UNIQUE violation
@@ -560,21 +568,28 @@ pub async fn create_account(
     // `AfterTheSend` the message IS the credential — the committed row deliberately carries
     // `password_hash = ''`, so the hash may only be stored once the customer actually has the
     // password, and a failed send must reach the caller.
-    let app_url = "https://app.workflowswift.com";
-    let mut welcome_vars = serde_json::json!({
-        "name": a.name,
-        "email": a.email,
-        // Both names for the same value: the live template's login link reads
-        // `{{app_url}}`, and the paid door used to pass `{{url}}` (kanban t_9563b405) —
-        // one var set now covers both.
-        "app_url": app_url,
-        "url": app_url,
-    });
-    if let Some(pw) = a.password_plain {
-        welcome_vars["password"] = serde_json::json!(pw);
-    }
-    let welcome =
-        crate::email::send_email(state, Some(account_id), a.email, "welcome", &welcome_vars).await;
+    let welcome = match a.credential_delivery {
+        // No welcome mail: the caller's "claim your account" mail is the ONLY mail (the committed
+        // row carries no usable credential yet, so a welcome-with-login-link would be a dead end).
+        CredentialDelivery::ViaClaimLink => Ok(()),
+        _ => {
+            let app_url = "https://app.workflowswift.com";
+            let mut welcome_vars = serde_json::json!({
+                "name": a.name,
+                "email": a.email,
+                // Both names for the same value: the live template's login link reads
+                // `{{app_url}}`, and the paid door used to pass `{{url}}` (kanban t_9563b405) —
+                // one var set now covers both.
+                "app_url": app_url,
+                "url": app_url,
+            });
+            if let Some(pw) = a.password_plain {
+                welcome_vars["password"] = serde_json::json!(pw);
+            }
+            crate::email::send_email(state, Some(account_id), a.email, "welcome", &welcome_vars)
+                .await
+        }
+    };
 
     let mut credential_error: Option<AppError> = None;
     let mut credentials_emailed = true;
@@ -609,6 +624,9 @@ pub async fn create_account(
                 )));
             }
         },
+        // Nothing to store and nothing to report: the claim link (mailed by the caller) owns the
+        // credential, and the committed row's empty marker stays until `/set-password` writes it.
+        CredentialDelivery::ViaClaimLink => {}
     }
 
     // Auto-generate API keys for the new user.

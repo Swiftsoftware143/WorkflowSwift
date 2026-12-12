@@ -370,6 +370,7 @@ async fn send_email_inner(
                     "welcome" => "Welcome to WorkflowSwift!".into(),
                     "team_invite" => "Team Invitation".into(),
                     "password_reset" => "Password Reset".into(),
+                    "claim_account" => "Set up your WorkflowSwift account".into(),
                     "ticket_update" => "Update on your WorkflowSwift request".into(),
                     // The receipt is not the answer: it says the request arrived and nothing was
                     // charged (cron 2026-10-20).
@@ -455,6 +456,7 @@ pub(crate) fn inline_subject(template_type: &str, vars: &serde_json::Value) -> O
                 .and_then(|v| v.as_str())
                 .unwrap_or("your new plan"),
         )),
+        "claim_account" => Some("Set up your WorkflowSwift account".to_string()),
         _ => None,
     }
 }

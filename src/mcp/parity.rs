@@ -1520,6 +1520,7 @@ mod tests {
             body_read_deadline_secs: 30,
             stripe_signature_tolerance_secs: 300,
             internal_sync_key: String::new(),
+            affiliate_hmac_secret: String::new(),
             n8n_url: String::new(),
             n8n_webhook_url: String::new(),
             n8n_api_key: String::new(),

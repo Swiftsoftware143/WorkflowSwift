@@ -16,7 +16,7 @@ pub fn create_router(state: AppState) -> Router {
 
     // Public auth routes (no auth needed)
     //
-    // The four password routes carry the load-shedding layer; the public avatar READ is merged in
+    // The five password routes carry the load-shedding layer; the public avatar READ is merged in
     // BESIDE them, NOT under that layer (card t_39cea779). An `<img src>` must not consume a
     // password-auth permit, and the in-flight ceiling exists for Argon2/mail work the image route
     // never does.
@@ -25,14 +25,17 @@ pub fn create_router(state: AppState) -> Router {
         .route("/register", post(auth::register))
         .route("/forgot-password", post(auth::forgot_password))
         .route("/reset-password", post(auth::reset_password))
-        // Load shedding, not rate limiting: these four are the only routes a stranger can
+        // The affiliate claim arm: a single-use setup token sets the owner's FIRST password. It
+        // does Argon2 work, so it rides the same load-shedding layer as the reset door.
+        .route("/set-password", post(auth::set_password))
+        // Load shedding, not rate limiting: these five are the only routes a stranger can
         // reach that do Argon2 work (a 19 MiB hash) or send mail, and the Argon2 semaphore
         // bounds the *work* without bounding the *queue* — requests that miss a hashing permit
         // wait, each holding a task, a connection and a body buffer, with no cap on how many
         // (kanban t_92bafdf8). This admits at most AUTH_IN_FLIGHT_CAP concurrent requests into
-        // the four and answers 429 immediately to anything above, so the queue can no longer
+        // the five and answers 429 immediately to anything above, so the queue can no longer
         // grow and legitimate traffic is never parked behind a flood. It is mounted here, on
-        // the four public password routes only: the avatar READ below, /health, the webhooks
+        // the five public password routes only: the avatar READ below, /health, the webhooks
         // and every other public route are untouched.
         .layer(axum::middleware::from_fn_with_state(
             state.auth_in_flight.clone(),
@@ -1448,6 +1451,14 @@ pub fn create_router(state: AppState) -> Router {
         // names no tenant at all — it resolves its plan in-app and mints its OWN account for the
         // contact address the caller sends, through the one shared signup core
         // (`auth::signup::create_account`). Reads a body, so it belongs in THIS sub-router.
+        // The affiliate provisioning receiver (contract 2026-12-11): FunnelSwift posts a
+        // provisioned account here with no shared key — the credential is a HMAC-SHA256 over
+        // `X-Timestamp` + "." + raw body, verified inside the handler (see
+        // `handlers::affiliate_provision`). A receiver surface, never a data surface.
+        .route(
+            "/internal/provision",
+            post(handlers::affiliate_provision::provision),
+        )
         .route(
             "/internal/provision-free-account",
             post(handlers::provision_handler::provision_free_account),

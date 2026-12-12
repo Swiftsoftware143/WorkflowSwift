@@ -35,6 +35,11 @@ pub struct AppConfig {
     /// `STRIPE_WEBHOOK_TOLERANCE_SECS`.
     pub stripe_signature_tolerance_secs: i64,
     pub internal_sync_key: String,
+    /// The flagship's (FunnelSwift) shared signing secret for the affiliate provisioning receiver
+    /// (`POST /api/v1/internal/provision`, contract 2026-12-11). Optional on purpose: an unset
+    /// value is an UNCONFIGURED receiver — the endpoint answers `503 not_configured` and processes
+    /// nothing (the same shape as `paypal_webhook_id`). One secret per app. `AFFILIATE_HMAC_SECRET`.
+    pub affiliate_hmac_secret: String,
     pub n8n_url: String,
     pub n8n_webhook_url: String,
     pub n8n_api_key: String,
@@ -128,6 +133,7 @@ impl AppConfig {
             .clamp(30, 86_400);
 
         let internal_sync_key = env::var("INTERNAL_SYNC_KEY").unwrap_or_default();
+        let affiliate_hmac_secret = env::var("AFFILIATE_HMAC_SECRET").unwrap_or_default();
         let n8n_url = env::var("N8N_URL").unwrap_or_else(|_| "http://localhost:5681".to_string());
         let n8n_webhook_url =
             env::var("N8N_WEBHOOK_URL").unwrap_or_else(|_| "http://localhost:5679".to_string());
@@ -155,6 +161,7 @@ impl AppConfig {
             body_read_deadline_secs,
             stripe_signature_tolerance_secs,
             internal_sync_key,
+            affiliate_hmac_secret,
             n8n_url,
             n8n_webhook_url,
             n8n_api_key,

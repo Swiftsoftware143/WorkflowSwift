@@ -123,13 +123,14 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     "/api/v1/health",
     // --- account entry points ------------------------------------------------------------------
     // Login/register/recovery: a credential is CREATED here, so they are anonymous by definition.
-    // All four are nested in `auth_public`, which carries the in-flight ceiling
+    // All five are nested in `auth_public`, which carries the in-flight ceiling
     // (`rate_limit::password_auth_shed_middleware`) that bounds Argon2 work — the abuse control
     // lives on the same sub-router.
     "/api/v1/auth/login",
     "/api/v1/auth/register",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
+    "/api/v1/auth/set-password",
     // --- public catalogues ---------------------------------------------------------------------
     // Read BEFORE a session exists: the signup wizard and the admin provider pickers populate
     // themselves from these (`industries`, `available-providers`, `provider-presets`). Each reads
@@ -189,6 +190,11 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     // surface: an unverified delivery is refused, never answered with tenant data.
     "/api/v1/webhooks/stripe",
     "/api/v1/webhooks/paypal",
+    // --- the affiliate provisioning receiver (contract 2026-12-11) --------------------------------
+    // FunnelSwift posts a provisioned account here with no session; the credential is a HMAC-SHA256
+    // over `X-Timestamp` + "." + raw body, verified in the handler before anything is written. A
+    // receiver surface, never a data surface — an unverified delivery is refused.
+    "/api/v1/internal/provision",
     // --- the three payment-processor receivers (kanban t_4bdff519) --------------------------------
     // Stripe, NMI and EPI post here with no session; the receiver verifies the provider's OWN
     // signature over the raw body BEFORE parsing anything and records a verified event, never
@@ -611,6 +617,25 @@ mod tests {
         assert!(!is_internal_route("/api/v1/auth/close-account"));
     }
 
+    /// The affiliate receiver and its claim arm are both mounted and ANONYMOUS: their own signature
+    /// is the credential, verified in the handler — never the shared `X-Internal-Key` and never a
+    /// session.
+    #[test]
+    fn the_affiliate_receiver_is_mounted_and_public() {
+        assert!(
+            mounted("/api/v1/internal/provision").is_some(),
+            "the affiliate provisioning receiver is not mounted in src/routes.rs"
+        );
+        assert!(is_public_route("/api/v1/internal/provision"));
+        assert!(!is_internal_route("/api/v1/internal/provision"));
+        assert!(
+            mounted("/api/v1/auth/set-password").is_some(),
+            "the affiliate claim arm is not mounted in src/routes.rs"
+        );
+        assert!(is_public_route("/api/v1/auth/set-password"));
+        assert!(!is_internal_route("/api/v1/auth/set-password"));
+    }
+
     #[test]
     fn internal_routes_are_named_and_not_public() {
         for path in [
@@ -726,7 +751,10 @@ mod tests {
         // Pin RE-MEASURED 2026-11-30: PUBLIC_ROUTES holds 27 — the three payment-processor
         // receivers (`/api/v1/webhooks/payment/{stripe,nmi,epi}`, kanban t_4bdff519) joined the
         // deliberate anonymous list, 27 + 10 = 37.
-        assert_eq!(super::PUBLIC_ROUTES.len(), 27, "PUBLIC_ROUTES size");
+        // Pin RE-MEASURED 2026-12-12: PUBLIC_ROUTES holds 29 — the affiliate provisioning receiver
+        // (`/api/v1/internal/provision`, HMAC-signed, contract 2026-12-11) and the affiliate claim
+        // arm (`/api/v1/auth/set-password`) joined the deliberate anonymous list, 29 + 10 = 39.
+        assert_eq!(super::PUBLIC_ROUTES.len(), 29, "PUBLIC_ROUTES size");
         assert_eq!(super::INTERNAL_ROUTES.len(), 10, "INTERNAL_ROUTES size");
         // The 22 deliberate anonymous placements the census found, minus the 2 moved to the
         // protected router, plus `/api/v1/auth/avatar/{user_id}` (the account-picture READ, card
@@ -737,7 +765,7 @@ mod tests {
         // session), plus the two public support-desk routes above.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            37
+            39
         );
     }
 

@@ -19,6 +19,7 @@ pub mod user_handler;
 pub mod workflow_handler;
 
 pub mod admin_settings_handler;
+pub mod affiliate_provision;
 pub mod agent_handler;
 pub mod billing_settings_handler;
 pub mod brand_monitor_handler;
