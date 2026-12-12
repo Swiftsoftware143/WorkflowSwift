@@ -391,10 +391,16 @@ pub fn create_router(state: AppState) -> Router {
     let customer_agent_routes = Router::new()
         .route("/skills", get(crate::customer_agent::list_skills))
         .route(
+            "/agents",
+            get(crate::customer_agent::list_agents).post(crate::customer_agent::create_agent),
+        )
+        .route(
             "/memory",
             get(crate::customer_agent::list_memories).post(crate::customer_agent::remember),
         )
         .route("/memory/{id}", delete(crate::customer_agent::forget))
+        .route("/claim", post(crate::customer_agent::claim))
+        .route("/release", post(crate::customer_agent::release))
         .route("/run", post(crate::customer_agent::run));
 
     let dashboard_routes = Router::new()

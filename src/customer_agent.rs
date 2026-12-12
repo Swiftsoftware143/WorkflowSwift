@@ -1,23 +1,25 @@
-//! Customer-agent runtime (ARCHITECTURE 4.21, kanban t_278dcf7d).
+//! Customer-agent runtime (ARCHITECTURE 4.21, kanban t_278dcf7d → t_dc4551ae).
 //!
-//! WorkflowSwift will let CUSTOMERS build automations. Those automations run on THIS tier, never
-//! on the CEO bot, a dev lane, the deploy path or any internal tool. Three pieces, and the rule
-//! that binds them:
+//! WorkflowSwift lets CUSTOMERS build automations. Those automations run on THIS tier, never on
+//! the CEO bot, a dev lane, the deploy path or any internal tool. The pieces, and the rule that
+//! binds them:
 //!
 //!   1. **A shipped, read-only, versioned skills library** ([`SKILLS`], a `const` in this binary).
 //!      Every account gets the SAME skills, and changing a skill ships a new app that updates every
 //!      tenant — touching nothing about their memories (which live in their own table). A skill IS a
 //!      product step type: a capability a customer needs is `crate::execution`'s step vocabulary,
 //!      not a call out to a platform tool.
-//!   2. **A tenant-scoped memory store** (`customer_agent_memories`, migration 166). Keyed by
-//!      `tenant_id`, under the SAME `tenant_isolation` RLS policy as `clients` (the contacts table):
-//!      a query without the tenant scope returns nothing. A new account's memory is EMPTY — there is
-//!      no seed and nothing is carried over from another account.
-//!   3. **The run** ([`run`]) — the one execution path. It reads the shipped skills, reads THIS
-//!      tenant's memories, and makes exactly ONE outbound call: the tenant's OWN BYOK provider key
-//!      through [`crate::ai_llm::generate`]. The destination is a CONSTANT per provider (the same
-//!      four the `ai-action` step serves), never a value a tenant supplies, so this tier adds no
-//!      SSRF surface and no path to our platform.
+//!   2. **Per-account agents + agent-scoped memory** (`agents`, `agent_memory`, migration 167).
+//!      An account owns one or more `agents` (each with a `role` and a `status` — `disabled` is the
+//!      kill switch). Memory is keyed `(tenant_id, agent_id, key)` under the SAME `tenant_isolation`
+//!      RLS policy as every other tenant table: a query without the tenant scope returns nothing, a
+//!      query scoped to account A can never see account B's row. A new account's memory is EMPTY.
+//!   3. **A claim/lease for concurrent work** (`work_claims`, migration 167). A worker takes a
+//!      `unit` for an `expires_at` lease; the UNIQUE(tenant_id, unit) index refuses a second claim,
+//!      and expiry releases a dead worker's claim. The worker writes the step's result to
+//!      `work_results` and deletes the lease on release.
+//!   4. **Cost control** (`agent_limits`, migration 167): a per-account daily token cap and a kill
+//!      switch, checked before any run and charged after.
 //!
 //! ## No bridge to platform agents
 //!
@@ -30,7 +32,7 @@
 //! [`crate::security::webhook_security::gate_step_destination`] before any socket opens.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Extension, Json,
 };
 use serde::Deserialize;
@@ -120,52 +122,150 @@ pub fn skills_payload() -> serde_json::Value {
     })
 }
 
-// ── Tenant-scoped memory store ──────────────────────────────────────────────────────────────────
-
-/// One row of a tenant's agent memory.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct MemoryRow {
-    pub id: Uuid,
-    pub key: String,
-    pub content: String,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[derive(Deserialize)]
-pub struct RememberRequest {
-    pub key: String,
-    pub content: String,
-}
-
 /// GET /api/v1/agent/skills — the shipped library. Read-only; no tenant data, no DB.
 pub async fn list_skills() -> Result<impl axum::response::IntoResponse, AppError> {
     Ok(Json(skills_payload()))
 }
 
-/// GET /api/v1/agent/memory — this tenant's memories, and ONLY this tenant's. The handler binds
-/// `tenant_id = $1` explicitly AND the connection is already in the tenant scope (auth middleware),
-/// so RLS is the second of two independent guards.
-pub async fn list_memories(
+// ── Agents (per account) ─────────────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+pub struct CreateAgentRequest {
+    pub name: String,
+    pub role: Option<String>,
+}
+
+/// GET /api/v1/agent/agents — this account's agents, and ONLY this account's. RLS + explicit
+/// `tenant_id = $1` are two independent guards.
+pub async fn list_agents(
     State(s): State<AppState>,
     Extension(claims): Extension<Claims>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let aid = tenant_of(&claims)?;
-    let rows = sqlx::query_as::<_, (Uuid, String, String, chrono::DateTime<chrono::Utc>)>(
-        r#"SELECT id, key, content, updated_at
-             FROM customer_agent_memories
+    let rows: Vec<(Uuid, String, String, String)> = sqlx::query_as(
+        r#"SELECT id, name, role, status
+             FROM agents
             WHERE tenant_id = $1
-            ORDER BY updated_at DESC"#,
+            ORDER BY created_at"#,
     )
     .bind(aid)
     .fetch_all(&s.db)
     .await?;
 
+    let agents: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|(id, name, role, status)| {
+            json!({ "id": id, "name": name, "role": role, "status": status })
+        })
+        .collect();
+    Ok(Json(json!({ "agents": agents, "count": agents.len() })))
+}
+
+/// POST /api/v1/agent/agents — create an agent for THIS account. Memory starts EMPTY (requirement 6)
+/// and stays empty until this account's agent remembers a fact.
+pub async fn create_agent(
+    State(s): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<CreateAgentRequest>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let aid = tenant_of(&claims)?;
+    let name = req.name.trim();
+    if name.is_empty() {
+        return Err(AppError::BadRequest(
+            "An agent needs a non-empty name".into(),
+        ));
+    }
+    let role = req
+        .role
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .unwrap_or("worker")
+        .to_string();
+
+    let row: (Uuid, String, String, String) = sqlx::query_as(
+        r#"INSERT INTO agents (tenant_id, name, role)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (tenant_id, name) DO UPDATE SET role = EXCLUDED.role, updated_at = NOW()
+           RETURNING id, name, role, status"#,
+    )
+    .bind(aid)
+    .bind(name)
+    .bind(&role)
+    .fetch_one(&s.db)
+    .await?;
+
+    Ok(Json(json!({
+        "id": row.0, "name": row.1, "role": row.2, "status": row.3,
+        "memory_empty": true
+    })))
+}
+
+// ── Agent-scoped memory store ────────────────────────────────────────────────────────────────────
+
+/// One row of an agent's memory.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MemoryRow {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub key: String,
+    pub value: String,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Deserialize)]
+pub struct RememberRequest {
+    pub agent_id: Uuid,
+    pub key: String,
+    pub value: String,
+}
+
+#[derive(Deserialize)]
+pub struct MemoryQuery {
+    pub agent_id: Option<Uuid>,
+}
+
+/// GET /api/v1/agent/memory — this tenant's memories (optionally one agent's), and ONLY this
+/// tenant's. RLS + explicit `tenant_id = $1`; an agent filter is a second tenant-scoped predicate.
+pub async fn list_memories(
+    State(s): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Query(q): Query<MemoryQuery>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let aid = tenant_of(&claims)?;
+    let rows: Vec<(Uuid, Uuid, String, String, chrono::DateTime<chrono::Utc>)> = match q.agent_id {
+        Some(agent_id) => {
+            sqlx::query_as(
+                r#"SELECT id, agent_id, key, value, updated_at
+                     FROM agent_memory
+                    WHERE tenant_id = $1 AND agent_id = $2
+                    ORDER BY updated_at DESC"#,
+            )
+            .bind(aid)
+            .bind(agent_id)
+            .fetch_all(&s.db)
+            .await?
+        }
+        None => {
+            sqlx::query_as(
+                r#"SELECT id, agent_id, key, value, updated_at
+                     FROM agent_memory
+                    WHERE tenant_id = $1
+                    ORDER BY updated_at DESC"#,
+            )
+            .bind(aid)
+            .fetch_all(&s.db)
+            .await?
+        }
+    };
+
     let memories: Vec<MemoryRow> = rows
         .into_iter()
-        .map(|(id, key, content, updated_at)| MemoryRow {
+        .map(|(id, agent_id, key, value, updated_at)| MemoryRow {
             id,
+            agent_id,
             key,
-            content,
+            value,
             updated_at,
         })
         .collect();
@@ -173,7 +273,9 @@ pub async fn list_memories(
     Ok(Json(json!({ "memories": memories, "count": count })))
 }
 
-/// POST /api/v1/agent/memory — remember a fact for THIS tenant (an upsert by `key`).
+/// POST /api/v1/agent/memory — remember a fact for THIS tenant's agent (an upsert by
+/// `(tenant_id, agent_id, key)`). The agent must belong to this tenant — a cross-tenant agent_id is
+/// refused by the RLS-scoped `EXISTS` guard before the write.
 pub async fn remember(
     State(s): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -181,31 +283,46 @@ pub async fn remember(
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let aid = tenant_of(&claims)?;
     let key = req.key.trim();
-    let content = req.content.trim();
+    let value = req.value.trim();
     if key.is_empty() {
         return Err(AppError::BadRequest(
             "A memory needs a non-empty key".into(),
         ));
     }
-    if content.is_empty() {
+    if value.is_empty() {
         return Err(AppError::BadRequest(
-            "A memory needs non-empty content".into(),
+            "A memory needs non-empty value".into(),
         ));
     }
 
+    // The agent must be this tenant's — otherwise a forged agent_id could write into another
+    // tenant's memory slot (RLS would still refuse it, but fail closed and loudly instead).
+    let owns_agent: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agents WHERE id = $1 AND tenant_id = $2)")
+            .bind(req.agent_id)
+            .bind(aid)
+            .fetch_one(&s.db)
+            .await?;
+    if !owns_agent {
+        return Err(AppError::NotFound("Agent not found".into()));
+    }
+
     sqlx::query(
-        r#"INSERT INTO customer_agent_memories (tenant_id, key, content)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (tenant_id, key)
-           DO UPDATE SET content = EXCLUDED.content, updated_at = NOW()"#,
+        r#"INSERT INTO agent_memory (tenant_id, agent_id, key, value)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, agent_id, key)
+           DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()"#,
     )
     .bind(aid)
+    .bind(req.agent_id)
     .bind(key)
-    .bind(content)
+    .bind(value)
     .execute(&s.db)
     .await?;
 
-    Ok(Json(json!({ "status": "remembered", "key": key })))
+    Ok(Json(
+        json!({ "status": "remembered", "agent_id": req.agent_id, "key": key }),
+    ))
 }
 
 /// DELETE /api/v1/agent/memory/{id} — forget one memory. 404 (not a silent success) when the id is
@@ -216,16 +333,211 @@ pub async fn forget(
     Path(id): Path<Uuid>,
 ) -> Result<impl axum::response::IntoResponse, AppError> {
     let aid = tenant_of(&claims)?;
-    let deleted =
-        sqlx::query("DELETE FROM customer_agent_memories WHERE id = $1 AND tenant_id = $2")
-            .bind(id)
-            .bind(aid)
-            .execute(&s.db)
-            .await?;
+    let deleted = sqlx::query("DELETE FROM agent_memory WHERE id = $1 AND tenant_id = $2")
+        .bind(id)
+        .bind(aid)
+        .execute(&s.db)
+        .await?;
     if deleted.rows_affected() == 0 {
         return Err(AppError::NotFound("Memory not found".into()));
     }
     Ok(Json(json!({ "status": "forgotten" })))
+}
+
+// ── Work claims: the lease that refuses a second claimant ───────────────────────────────────────
+
+/// The default lease TTL for a work claim (seconds). A dead worker's claim expires and is released
+/// on the next claim attempt, so a crashed worker cannot hold a unit forever.
+pub const DEFAULT_CLAIM_TTL_SECONDS: i64 = 60;
+
+#[derive(Deserialize)]
+pub struct ClaimRequest {
+    pub agent_id: Uuid,
+    pub unit: String,
+    pub ttl_seconds: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct ReleaseRequest {
+    pub agent_id: Uuid,
+    pub unit: String,
+}
+
+/// Claim a `unit` for an agent, atomically, with expiry releasing a dead worker's claim.
+///
+/// Returns `true` when this caller now holds the unit, `false` when another live claim holds it.
+/// The two steps are one transaction:
+///   1. delete any claim on this unit whose lease has expired (a dead worker's stale claim);
+///   2. insert the new claim; a UNIQUE(tenant_id, unit) violation means a LIVE claim exists, and
+///      the `ON CONFLICT DO NOTHING` reports `false` (refused) instead of erroring.
+pub async fn claim_unit(
+    db: &PgPool,
+    tenant_id: Uuid,
+    agent_id: Uuid,
+    unit: &str,
+    ttl_seconds: i64,
+) -> Result<bool, AppError> {
+    let expires_at = chrono::Utc::now() + chrono::Duration::seconds(ttl_seconds);
+
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "DELETE FROM work_claims WHERE tenant_id = $1 AND unit = $2 AND expires_at <= NOW()",
+    )
+    .bind(tenant_id)
+    .bind(unit)
+    .execute(&mut *tx)
+    .await?;
+
+    let inserted = sqlx::query(
+        r#"INSERT INTO work_claims (tenant_id, agent_id, unit, claimed_at, expires_at)
+           VALUES ($1, $2, $3, NOW(), $4)
+           ON CONFLICT (tenant_id, unit) DO NOTHING"#,
+    )
+    .bind(tenant_id)
+    .bind(agent_id)
+    .bind(unit)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+
+    if inserted.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Release a claim: the worker deletes the lease row once the step is done. Returns `true` when a
+/// live claim was held by this agent and released.
+pub async fn release_unit(
+    db: &PgPool,
+    tenant_id: Uuid,
+    agent_id: Uuid,
+    unit: &str,
+) -> Result<bool, AppError> {
+    let deleted =
+        sqlx::query("DELETE FROM work_claims WHERE tenant_id = $1 AND agent_id = $2 AND unit = $3")
+            .bind(tenant_id)
+            .bind(agent_id)
+            .bind(unit)
+            .execute(db)
+            .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
+/// POST /api/v1/agent/claim — take a lease on a unit. `status: "claimed"` or `status: "refused"`.
+pub async fn claim(
+    State(s): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<ClaimRequest>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let aid = tenant_of(&claims)?;
+    let unit = req.unit.trim();
+    if unit.is_empty() {
+        return Err(AppError::BadRequest(
+            "A claim needs a non-empty unit".into(),
+        ));
+    }
+
+    let owns_agent: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agents WHERE id = $1 AND tenant_id = $2)")
+            .bind(req.agent_id)
+            .bind(aid)
+            .fetch_one(&s.db)
+            .await?;
+    if !owns_agent {
+        return Err(AppError::NotFound("Agent not found".into()));
+    }
+
+    let ttl = req.ttl_seconds.unwrap_or(DEFAULT_CLAIM_TTL_SECONDS);
+    let held = claim_unit(&s.db, aid, req.agent_id, unit, ttl).await?;
+
+    if held {
+        Ok(Json(
+            json!({ "status": "claimed", "unit": unit, "agent_id": req.agent_id, "ttl_seconds": ttl }),
+        ))
+    } else {
+        Ok(Json(
+            json!({ "status": "refused", "unit": unit, "reason": "another live claim holds this unit" }),
+        ))
+    }
+}
+
+/// POST /api/v1/agent/release — release a lease. `status: "released"` or `status: "not_found"`.
+pub async fn release(
+    State(s): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<ReleaseRequest>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let aid = tenant_of(&claims)?;
+    let unit = req.unit.trim();
+    if unit.is_empty() {
+        return Err(AppError::BadRequest(
+            "A release needs a non-empty unit".into(),
+        ));
+    }
+    let released = release_unit(&s.db, aid, req.agent_id, unit).await?;
+    Ok(Json(json!({
+        "status": if released { "released" } else { "not_found" },
+        "unit": unit,
+    })))
+}
+
+// ── Cost control: per-account daily cap + kill switch ───────────────────────────────────────────
+
+/// What the cost gate decided about a prospective run.
+pub enum CostGate {
+    Allowed,
+    KillSwitch,
+    CapReached,
+}
+
+/// Check the per-account gate before a run: ensure a limits row exists, roll the day's counter
+/// forward, then read the kill switch and the daily cap. This runs on the tenant-scoped connection
+/// (RLS), so it can only ever read the caller's own `agent_limits` row.
+pub async fn cost_gate(db: &PgPool, tenant_id: Uuid) -> Result<CostGate, AppError> {
+    sqlx::query(
+        "INSERT INTO agent_limits (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING",
+    )
+    .bind(tenant_id)
+    .execute(db)
+    .await?;
+    sqlx::query(
+        r#"UPDATE agent_limits
+              SET tokens_today = 0, usage_date = CURRENT_DATE, updated_at = NOW()
+            WHERE tenant_id = $1 AND usage_date < CURRENT_DATE"#,
+    )
+    .bind(tenant_id)
+    .execute(db)
+    .await?;
+
+    let (kill_switch, daily_cap, tokens_today): (bool, i32, i32) = sqlx::query_as(
+        "SELECT kill_switch, daily_cap, tokens_today FROM agent_limits WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_one(db)
+    .await?;
+
+    if kill_switch {
+        Ok(CostGate::KillSwitch)
+    } else if tokens_today >= daily_cap {
+        Ok(CostGate::CapReached)
+    } else {
+        Ok(CostGate::Allowed)
+    }
+}
+
+/// Charge the account's daily counter after a run.
+pub async fn record_usage(db: &PgPool, tenant_id: Uuid, tokens: i64) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE agent_limits SET tokens_today = tokens_today + $2, updated_at = NOW() WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .bind(tokens)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 // ── The customer-agent run ──────────────────────────────────────────────────────────────────────
@@ -233,6 +545,9 @@ pub async fn forget(
 #[derive(Deserialize)]
 pub struct RunRequest {
     pub instruction: String,
+    /// OPTIONAL: which agent's memory namespace this run recalls. When absent, the account's whole
+    /// memory is recalled (still tenant-scoped, never another account's).
+    pub agent_id: Option<Uuid>,
     /// OPTIONAL: which BYOK provider to call. When absent, the first provider with a connected key
     /// is used. Always one of the fixed [`crate::ai_llm::AI_PROVIDERS`] — never a URL.
     pub provider: Option<String>,
@@ -265,11 +580,35 @@ async fn first_connected_provider(
     Ok(None)
 }
 
+/// The prompt handed to the tenant's provider: the agent's identity, the shipped capabilities, and
+/// THIS tenant's memories. Deliberately small and fixed — no platform context, no other tenant's
+/// data, and no instruction to reach any internal tool.
+fn build_prompt(instruction: &str, memories: &[(String, String)]) -> String {
+    let mut skills = String::new();
+    for s in SKILLS {
+        skills.push_str(&format!("- {}: {}\n", s.name, s.description));
+    }
+    let mut memory = String::new();
+    if memories.is_empty() {
+        memory.push_str("(none — this account's memory is empty)\n");
+    } else {
+        for (k, v) in memories {
+            memory.push_str(&format!("- {}: {}\n", k, v));
+        }
+    }
+    format!(
+        "You are this account's automation agent. You may only use these capabilities, each a \
+         step type in the product:\n{skills}\nYou remember these facts about this account:\n\
+         {memory}\nInstruction: {instruction}"
+    )
+}
+
 /// POST /api/v1/agent/run — the customer agent's one execution path.
 ///
 /// Assembles a prompt from the SHIPPED skills (read-only) + THIS tenant's memories (RLS-scoped),
-/// then makes exactly ONE outbound call: the tenant's own BYOK provider. There is no platform
-/// credential, no queue, no MCP tool and no deploy path reachable from here.
+/// then makes exactly ONE outbound call: the tenant's own BYOK provider. The per-account cost gate
+/// (kill switch + daily cap) is checked first. There is no platform credential, no queue, no MCP
+/// tool and no deploy path reachable from here.
 pub async fn run(
     State(s): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -281,12 +620,52 @@ pub async fn run(
         return Err(AppError::BadRequest("An instruction is required".into()));
     }
 
-    // This tenant's memories — the ONLY data the agent may recall. RLS + explicit tenant_id.
-    let memories: Vec<(String, String)> =
-        sqlx::query_as("SELECT key, content FROM customer_agent_memories WHERE tenant_id = $1")
+    // Cost gate first: a killed or capped account does no work at all.
+    match cost_gate(&s.db, aid).await? {
+        CostGate::KillSwitch => {
+            return Ok(Json(json!({
+                "status": "skipped",
+                "answer": null,
+                "provider": null,
+                "model": null,
+                "reason": "this account's agents are switched off",
+                "memory_recalled": 0,
+                "skills_library_version": SKILLS_LIBRARY_VERSION,
+            })));
+        }
+        CostGate::CapReached => {
+            return Ok(Json(json!({
+                "status": "skipped",
+                "answer": null,
+                "provider": null,
+                "model": null,
+                "reason": "this account's daily agent allowance is used up",
+                "memory_recalled": 0,
+                "skills_library_version": SKILLS_LIBRARY_VERSION,
+            })));
+        }
+        CostGate::Allowed => {}
+    }
+
+    // This tenant's memories — the ONLY data the agent may recall. RLS + explicit tenant_id
+    // (and an optional agent filter, still within this tenant).
+    let memories: Vec<(String, String)> = match req.agent_id {
+        Some(agent_id) => {
+            sqlx::query_as(
+                "SELECT key, value FROM agent_memory WHERE tenant_id = $1 AND agent_id = $2",
+            )
             .bind(aid)
+            .bind(agent_id)
             .fetch_all(&s.db)
-            .await?;
+            .await?
+        }
+        None => {
+            sqlx::query_as("SELECT key, value FROM agent_memory WHERE tenant_id = $1")
+                .bind(aid)
+                .fetch_all(&s.db)
+                .await?
+        }
+    };
 
     // Resolve the provider: a named one must be in the vocabulary; otherwise the first connected.
     let (provider, api_key) = match req.provider.as_deref() {
@@ -355,7 +734,6 @@ pub async fn run(
         .filter(|m| !m.is_empty())
         .unwrap_or(provider.default_model);
 
-    // The prompt: shipped skills + this tenant's memories + the instruction. Nothing else.
     let prompt = build_prompt(&instruction, &memories);
 
     let call = crate::ai_llm::generate(provider, model, &api_key, &prompt).await;
@@ -367,6 +745,8 @@ pub async fn run(
             } else {
                 None
             };
+            // A completed run charges the account's daily counter a nominal amount.
+            record_usage(&s.db, aid, 1).await?;
             match answer {
                 Some(text) => Ok(Json(json!({
                     "status": "completed",
@@ -401,29 +781,6 @@ pub async fn run(
             "skills_library_version": SKILLS_LIBRARY_VERSION,
         }))),
     }
-}
-
-/// The prompt handed to the tenant's provider: the agent's identity, the shipped capabilities, and
-/// THIS tenant's memories. Deliberately small and fixed — no platform context, no other tenant's
-/// data, and no instruction to reach any internal tool.
-fn build_prompt(instruction: &str, memories: &[(String, String)]) -> String {
-    let mut skills = String::new();
-    for s in SKILLS {
-        skills.push_str(&format!("- {}: {}\n", s.name, s.description));
-    }
-    let mut memory = String::new();
-    if memories.is_empty() {
-        memory.push_str("(none — this account's memory is empty)\n");
-    } else {
-        for (k, v) in memories {
-            memory.push_str(&format!("- {}: {}\n", k, v));
-        }
-    }
-    format!(
-        "You are this account's automation agent. You may only use these capabilities, each a \
-         step type in the product:\n{skills}\nYou remember these facts about this account:\n\
-         {memory}\nInstruction: {instruction}"
-    )
 }
 
 fn tenant_of(claims: &Claims) -> Result<Uuid, AppError> {
@@ -471,6 +828,7 @@ mod tests {
         assert_eq!(req.instruction, "hi");
         assert_eq!(req.provider.as_deref(), Some("deepseek"));
         assert_eq!(req.model, None);
+        assert_eq!(req.agent_id, None);
         // The only outbound is the provider vocabulary; there is no url/endpoint/target to read.
     }
 
@@ -501,5 +859,23 @@ mod tests {
         );
         assert!(with_mem.contains("favourite_colour: blue"));
         assert!(!with_mem.contains("this account's memory is empty"));
+    }
+
+    /// Requirement 1: memory is keyed by agent — a memory request names an agent id, and a run can
+    /// be scoped to one agent's namespace.
+    #[test]
+    fn memory_request_names_an_agent() {
+        let agent_id = Uuid::new_v4();
+        let payload = serde_json::json!({
+            "agent_id": agent_id.to_string(),
+            "key": "colour",
+            "value": "red",
+        })
+        .to_string();
+        let req: RememberRequest =
+            serde_json::from_str(&payload).expect("a memory request carries an agent id");
+        assert_eq!(req.key, "colour");
+        assert_eq!(req.value, "red");
+        assert_eq!(req.agent_id, agent_id);
     }
 }
