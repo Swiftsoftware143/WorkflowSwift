@@ -17,6 +17,9 @@ mod compliance;
 mod compliance_events;
 mod config;
 mod credential_watch;
+// Per-tenant customer-agent runtime (ARCHITECTURE 4.21, kanban t_278dcf7d): same shipped skills,
+// empty per-tenant memory, no path to our platform bots.
+mod customer_agent;
 mod db;
 mod email;
 mod error;

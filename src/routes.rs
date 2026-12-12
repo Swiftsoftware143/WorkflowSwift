@@ -385,6 +385,18 @@ pub fn create_router(state: AppState) -> Router {
         )
         .route("/{id}", delete(handlers::agent_handler::delete_agent));
 
+    // The per-tenant customer-agent tier (ARCHITECTURE 4.21, kanban t_278dcf7d). Read-only shipped
+    // skills, a tenant-scoped memory store, and a run that makes exactly ONE outbound call — the
+    // tenant's OWN BYOK provider. No route, queue, MCP tool or key here reaches our platform bots.
+    let customer_agent_routes = Router::new()
+        .route("/skills", get(crate::customer_agent::list_skills))
+        .route(
+            "/memory",
+            get(crate::customer_agent::list_memories).post(crate::customer_agent::remember),
+        )
+        .route("/memory/{id}", delete(crate::customer_agent::forget))
+        .route("/run", post(crate::customer_agent::run));
+
     let dashboard_routes = Router::new()
         .route(
             "/workspace",
@@ -1150,6 +1162,7 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/feedback", feedback_routes)
         .nest("/private-email", private_email_routes)
         .nest("/agents", agent_routes)
+        .nest("/agent", customer_agent_routes)
         .nest("/automations", automation_routes)
         .nest("/dashboard", dashboard_routes)
         .nest("/api-keys", api_key_routes)
