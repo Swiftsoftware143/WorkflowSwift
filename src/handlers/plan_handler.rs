@@ -511,7 +511,15 @@ pub(crate) async fn notify_funnelswift_upgrade(
 
 /// Resolve the account's email + plan, and notify FunnelSwift if it's a PAID upgrade.
 /// Free-plan assignment is the initial attribution (handled at tag time), not an upgrade.
-pub(crate) async fn attribute_plan_upgrade(state: &AppState, aid: Uuid, plan_id: Uuid) {
+///
+/// `event_id` is the STABLE idempotency key — the purchase's own `checkout_sessions.id` — so a
+/// re-queued payment webhook carries the SAME id and FunnelSwift records exactly one commission.
+pub(crate) async fn attribute_plan_upgrade(
+    state: &AppState,
+    aid: Uuid,
+    plan_id: Uuid,
+    event_id: Uuid,
+) {
     let plan: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT name, price_monthly::text FROM plan_tiers WHERE id = $1")
             .bind(plan_id)
@@ -541,7 +549,7 @@ pub(crate) async fn attribute_plan_upgrade(state: &AppState, aid: Uuid, plan_id:
         &email,
         &plan_name,
         plan_price,
-        &Uuid::new_v4().to_string(),
+        &event_id.to_string(),
     )
     .await;
 }

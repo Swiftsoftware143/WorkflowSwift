@@ -225,9 +225,25 @@ pub async fn provision(
     match inserted {
         Ok(_) => {}
         Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
+            // A replayed delivery (same event id): the SAME account was already provisioned.
+            // Answer `created: false` with that account, so the flagship's retry ladder can
+            // reconcile without ever minting a second account.
+            let account_id: Option<Uuid> = sqlx::query_scalar(
+                "SELECT tenant_id FROM users \
+                 WHERE lower(email) = $1 ORDER BY created_at ASC, id ASC LIMIT 1",
+            )
+            .bind(&email)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
             return Ok(answer(
                 StatusCode::OK,
-                json!({ "status": "already_processed" }),
+                json!({
+                    "status": "already_processed",
+                    "account_id": account_id.map(|a| a.to_string()).unwrap_or_default(),
+                    "created": false,
+                }),
             ));
         }
         Err(e) => return Err(AppError::Database(e)),
@@ -267,7 +283,11 @@ pub async fn provision(
             // First touch wins, never overwrite — a second affiliate changes nothing (proof #4).
             return Ok(answer(
                 StatusCode::OK,
-                json!({ "status": "already_attributed" }),
+                json!({
+                    "status": "already_attributed",
+                    "account_id": account_id.to_string(),
+                    "created": false,
+                }),
             ));
         }
         let attached = sqlx::query(
@@ -290,6 +310,7 @@ pub async fn provision(
             json!({
                 "status": "attributed",
                 "account_id": account_id.to_string(),
+                "created": false,
             }),
         ));
     }
@@ -345,6 +366,7 @@ pub async fn provision(
                 json!({
                     "status": "already_exists",
                     "account_id": account_id.map(|a| a.to_string()).unwrap_or_default(),
+                    "created": false,
                 }),
             ));
         }
@@ -411,6 +433,7 @@ pub async fn provision(
             "account_id": ids.account_id.to_string(),
             "plan_slug": plan_slug,
             "claim_email_sent": claim_sent,
+            "created": true,
         }),
     ))
 }

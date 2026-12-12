@@ -1092,6 +1092,26 @@ pub async fn create_checkout_session(
         obj.insert("billing_cycle".into(), json!(billing_cycle));
     }
 
+    // ── AFFILIATE ATTRIBUTION TO THE GATEWAY (2026-12-11) ─────────────────────────────
+    // The referring affiliate (first-touch, on the ACCOUNT) rides the charge as the
+    // merchant-defined fields the shared NMI ledger reads for lifetime commission. Read
+    // from the ACCOUNT at charge time — never a session or cookie. NULL -> neither field
+    // (some gateways treat an empty string as a value, so absence is the signal).
+    let referred_by: Option<Uuid> = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT referred_by_affiliate_id FROM accounts WHERE id = $1",
+    )
+    .bind(account_id)
+    .fetch_optional(&state.db)
+    .await?
+    .flatten();
+    if let (Some(obj), Some(affiliate)) = (metadata.as_object_mut(), referred_by) {
+        obj.insert(
+            "merchant_defined_field_1".into(),
+            json!(affiliate.to_string()),
+        );
+        obj.insert("merchant_defined_field_2".into(), json!("workflowswift"));
+    }
+
     // ── RESOLUTION ORDER (kanban t_4bdff519) ──────────────────────────────────────────────
     //   (1) the workspace's OWN active processor slot (BYOK per workspace — its own key, its own
     //       processor name),
@@ -2000,7 +2020,7 @@ async fn create_paypal_session(
     _purchasable_type: &str,
     success_url: &str,
     cancel_url: &str,
-    _metadata: &serde_json::Value,
+    metadata: &serde_json::Value,
 ) -> Result<serde_json::Value, AppError> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
@@ -2052,14 +2072,26 @@ async fn create_paypal_session(
     })?;
 
     // Create the order
+    // The referring affiliate rides PayPal's `custom_id` (echoed back on the webhook) — the
+    // field that maps `merchant_defined_field_1` for lifetime commission. Absent -> the unit
+    // carries no custom_id (never an empty string).
+    let mut purchase_unit = serde_json::json!({
+        "amount": {
+            "currency_code": currency.to_uppercase(),
+            "value": format!("{:.2}", amount),
+        }
+    });
+    if let Some(affiliate) = metadata
+        .get("merchant_defined_field_1")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        purchase_unit["custom_id"] = json!(affiliate);
+    }
+
     let order_body = serde_json::json!({
         "intent": "CAPTURE",
-        "purchase_units": [{
-            "amount": {
-                "currency_code": currency.to_uppercase(),
-                "value": format!("{:.2}", amount),
-            }
-        }],
+        "purchase_units": [purchase_unit],
         "payment_source": {
             "paypal": {
                 "experience_context": {
@@ -2780,6 +2812,10 @@ async fn handle_checkout_completed(
         let _session_account_id: Uuid = row.get("tenant_id");
         let _ptype: String = row.get("purchasable_type");
         let purchasable_id: Option<Uuid> = row.try_get("purchasable_id").ok().flatten();
+        // The purchase's OWN id is the stable idempotency key for the upgrade event: a re-queued
+        // webhook resolves the same `checkout_sessions.id`, so FunnelSwift records ONE commission
+        // (its unique index on purchase_key == event_id), never two.
+        let _session_id: Uuid = row.get("id");
 
         // No cross-app conversion post here — deleted by kanban t_f6eb8834, do not re-add.
         //
@@ -2808,6 +2844,7 @@ async fn handle_checkout_completed(
                     state,
                     _session_account_id,
                     plan_id,
+                    _session_id,
                 )
                 .await;
             }
