@@ -2486,6 +2486,83 @@ pub async fn operator_alert_email(state: &AppState) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Tell the OPERATOR that a customer's browser extension has stopped polling and its commands are
+/// backing up in `pending` (engine audit gap 4, 2026-12-11).
+///
+/// WHY THIS EXISTS: the extension pulls its work from `GET /bridge/commands` and acks it back
+/// through `POST /bridge/commands/ack`. If the customer's browser stops polling, `extension_commands`
+/// rows sit `pending` silently — there was no alarm until this function existed. The bridge is not
+/// load-bearing yet, so this watch exists before anyone depends on it.
+///
+/// Recipient = the operator's own `operator_alert_email`, resolved once per pass by
+/// `extension_bridge_watch::alert_once`. UNSET sends nothing. Sent through SYSTEM mail (`None`),
+/// never the customer's workspace. Returns `sent` / `withheld` / `unknown` read back from the row
+/// the funnel wrote, exactly like the credential watch — a withheld send is not a report, so the
+/// tenant stays unreported and the next pass retries (bounded by the watch's re-alert window).
+pub async fn send_extension_bridge_queue_alert(
+    state: &AppState,
+    tenant_id: Uuid,
+    workspace: &str,
+    depth: i64,
+    oldest: &str,
+    to: &str,
+) -> Result<String, String> {
+    let vars = json!({
+        "workspace": workspace,
+        "depth": depth,
+        "oldest": oldest,
+        "admin_url": "https://admin.workflowswift.com",
+    });
+    match send_email(
+        state,
+        None,
+        to,
+        crate::extension_bridge_watch::TEMPLATE,
+        &vars,
+    )
+    .await
+    {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    // Read back the funnel's OWN row for this attempt (one minute window, far shorter than the
+    // watch's interval) so the caller knows whether the operator was actually MAILED.
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, status FROM email_send_log \
+          WHERE to_email = $1 AND template = $2 AND created_at > now() - interval '60 seconds' \
+          ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(to)
+    .bind(crate::extension_bridge_watch::TEMPLATE)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| format!("read back the alert row: {e}"))?;
+    let (status, row_id) = match row {
+        Some((id, status)) => (status, Some(id)),
+        None => ("unknown".to_string(), None),
+    };
+
+    // The once-per-tenant dedupe key (`extension_bridge_watch::SELECTOR`) reads this template, this
+    // address, `status = 'sent'` and the tenant id inside `detail`. Written ONLY for a send the
+    // transport really delivered, so "already reported" means a human was told — a withheld attempt
+    // leaves the tenant unreported and the next pass retries.
+    if status == "sent" {
+        if let Some(row_id) = row_id {
+            let detail: String = format!("tenant_id={tenant_id} workspace={workspace}")
+                .chars()
+                .take(240)
+                .collect();
+            let _ = sqlx::query("UPDATE email_send_log SET detail = $2 WHERE id = $1")
+                .bind(row_id)
+                .bind(&detail)
+                .execute(&state.db)
+                .await;
+        }
+    }
+    Ok(status)
+}
+
 /// Tell the OPERATOR that a customer signed up but never received the mail carrying their first
 /// password (kanban t_177ac7ce, 2026-11-16; parity with ADASwift, FunnelSwift and MissedCall).
 ///

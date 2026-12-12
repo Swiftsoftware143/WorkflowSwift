@@ -21,6 +21,7 @@ mod email;
 mod error;
 mod execution;
 mod execution_worker;
+mod extension_bridge_watch;
 mod features;
 mod feedback;
 mod handlers;
@@ -428,6 +429,12 @@ async fn main() {
     // First tick is immediate, so a deploy reports the backlog instead of waiting a quarter of an
     // hour. Never fatal: an alerter must not take the app down.
     crate::credential_watch::spawn_credential_watch(state.clone());
+
+    // Tell the OPERATOR when a customer's browser extension has stopped polling and its commands
+    // are backing up (engine audit gap 4, 2026-12-11). The bridge is not load-bearing yet, so this
+    // watch exists so a stopped browser becomes a pageable event instead of a silent stall. First
+    // tick is immediate; never fatal — an alerter must not take the app down.
+    crate::extension_bridge_watch::spawn_extension_bridge_watch(state.clone());
 
     let app = routes::create_router(state.clone())
         .layer(TraceLayer::new_for_http())
