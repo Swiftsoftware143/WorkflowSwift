@@ -3964,11 +3964,10 @@ mod payment_key_check_tests {
 mod nmi_charge_tests {
     use super::*;
 
-    fn form_with(attributed: bool) -> Vec<(String, String)> {
+    fn form_with(attributed: bool, affiliate_id: &str) -> Vec<(String, String)> {
         let mut metadata = serde_json::json!({ "billing_cycle": "monthly" });
         if attributed {
-            metadata["merchant_defined_field_1"] =
-                serde_json::json!("11111111-2222-3333-4444-555555555555");
+            metadata["merchant_defined_field_1"] = serde_json::json!(affiliate_id);
             metadata["merchant_defined_field_2"] = serde_json::json!("workflowswift");
         }
         let nmi = NmiCharge {
@@ -3995,10 +3994,11 @@ mod nmi_charge_tests {
 
     #[test]
     fn an_attributed_account_carries_both_merchant_defined_fields() {
-        let form = form_with(true);
+        let affiliate = Uuid::new_v4().to_string();
+        let form = form_with(true, &affiliate);
         assert_eq!(
             value(&form, "merchant-defined-field-1"),
-            Some("11111111-2222-3333-4444-555555555555")
+            Some(affiliate.as_str())
         );
         assert_eq!(
             value(&form, "merchant-defined-field-2"),
@@ -4008,14 +4008,14 @@ mod nmi_charge_tests {
 
     #[test]
     fn an_organic_account_sends_neither_merchant_defined_field() {
-        let form = form_with(false);
+        let form = form_with(false, "");
         assert!(value(&form, "merchant-defined-field-1").is_none());
         assert!(value(&form, "merchant-defined-field-2").is_none());
     }
 
     #[test]
     fn the_sale_also_establishes_a_recurring_subscription() {
-        let form = form_with(false);
+        let form = form_with(false, "");
         assert_eq!(value(&form, "type"), Some("sale"));
         assert_eq!(value(&form, "recurring"), Some("add_subscription"));
         assert_eq!(value(&form, "plan_payments"), Some("0"));

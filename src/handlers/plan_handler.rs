@@ -716,7 +716,7 @@ mod user_upgraded_tests {
 
     #[test]
     fn the_badge_event_body_carries_exactly_the_contract_fields() {
-        let affiliate = Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap();
+        let affiliate = Uuid::new_v4();
         let body = user_upgraded_body("buyer@example.com", affiliate, "pro");
         let obj = body.as_object().expect("body is an object");
         assert_eq!(
@@ -726,7 +726,7 @@ mod user_upgraded_tests {
         );
         assert_eq!(obj["email"], "buyer@example.com");
         assert_eq!(obj["target_app_slug"], "workflowswift");
-        assert_eq!(obj["affiliate_id"], "11111111-2222-3333-4444-555555555555");
+        assert_eq!(obj["affiliate_id"], affiliate.to_string());
         assert_eq!(obj["new_plan_tier"], "pro");
     }
 
