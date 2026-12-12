@@ -997,6 +997,21 @@ pub async fn create_instance(
     Ok(instance_id)
 }
 
+/// Per-run cost ceiling (engine audit gap 3, 2026-12-11): a single run may execute at most this
+/// many steps. Each step is one unit of outbound work — an HTTP call, a render, a send — so this
+/// bounds the total money a run can spend, independent of the per-step timeout. A workflow larger
+/// than the ceiling is refused at trigger time, before any step runs, with the reason written onto
+/// the instance. Overridable via `EXEC_MAX_STEPS_PER_RUN` (unset or unparseable falls back here).
+const DEFAULT_MAX_STEPS_PER_RUN: usize = 100;
+
+fn max_steps_per_run() -> usize {
+    std::env::var("EXEC_MAX_STEPS_PER_RUN")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_MAX_STEPS_PER_RUN)
+}
+
 /// Walk every step of `instance_id` in this process and finalise the instance.
 pub async fn execute_steps(
     state: &AppState,
@@ -1045,6 +1060,53 @@ pub async fn execute_steps(
             status: "completed".to_string(),
             pending_steps: 0,
             failed_steps: 0,
+        });
+    }
+
+    // Per-run cost ceiling (engine audit gap 3). The walk below executes every step once, so a
+    // run's outbound work — and therefore its cost — scales with the workflow's step count. A
+    // workflow larger than the ceiling is refused HERE, at trigger time, before any step runs and
+    // before any outbound call is made; the instance fails with the reason visible, never a partial
+    // execution.
+    let ceiling = max_steps_per_run();
+    if steps.len() > ceiling {
+        let note = format!(
+            "run budget exceeded: {} steps, ceiling {} — refused at trigger time",
+            steps.len(),
+            ceiling
+        );
+        sqlx::query(
+            r#"UPDATE workflow_instances
+               SET status = 'failed', completed_at = NOW(), updated_at = NOW(),
+                   result = $1, error_text = $2
+               WHERE id = $3"#,
+        )
+        .bind(json!({
+            "runner": "in_process",
+            "status": "budget_exceeded",
+            "steps_total": steps.len(),
+            "ceiling": ceiling,
+            "note": note,
+        }))
+        .bind(&note)
+        .bind(instance_id)
+        .execute(&state.db)
+        .await
+        .map_err(|e| AppError::Internal(format!("DB error: {e}")))?;
+
+        tracing::warn!(
+            instance_id = %instance_id,
+            workflow_id = %workflow_id,
+            steps = steps.len(),
+            ceiling = ceiling,
+            "run refused — workflow exceeds the per-run step budget"
+        );
+
+        return Ok(ExecutionOutcome {
+            steps: vec![],
+            status: "failed".to_string(),
+            pending_steps: 0,
+            failed_steps: steps.len() as i32,
         });
     }
 
@@ -2852,5 +2914,14 @@ mod tests {
             .await
             .is_err());
         assert!(gate_step_destination("not-a-url").await.is_err());
+    }
+
+    /// The run budget (engine audit gap 3) must fit any legitimate hand-built workflow while still
+    /// bounding a run's outbound spend — a ceiling of zero would refuse every run, and one in the
+    /// thousands would not bound anything.
+    #[test]
+    fn the_run_budget_is_positive_and_generous() {
+        assert!(DEFAULT_MAX_STEPS_PER_RUN >= 50);
+        assert!(DEFAULT_MAX_STEPS_PER_RUN <= 1000);
     }
 }
