@@ -8,6 +8,9 @@
 #   P3  a claim on the same unit is refused the 2nd time, and expiry releases a dead worker
 #   P4  agent B cannot recall agent A's distinctive fact (the PROOF's "B cannot recall A's")
 #   P5  deleting an account deletes its agent memory     (FK CASCADE)
+#   P6  the WORKER path (PHASE 2): a queued unit is settled by the worker (not direct SQL), its
+#       result is written, its claim released, and recall stays tenant-scoped — each account's run
+#       recalls only its own ONE fact (a scope leak would recall 2)
 #
 # Roles (the SAME split the app runs): the OWNER role seeds and counts (BYPASSRLS); the RUNTIME
 # role (NOSUPERUSER NOBYPASSRLS) is what every customer query runs as, so it is the role that
@@ -101,6 +104,53 @@ check "P4a B-scoped query for A's fact ('blue') returns 0 rows" "0" \
   "$(runtime_scoped "$B" "SELECT count(*) FROM agent_memory WHERE value = 'blue';")"
 check "P4b B's own memory is the only row it can see (value=green)" "green" \
   "$(runtime_scoped "$B" "SELECT value FROM agent_memory WHERE key = 'favourite_colour';")"
+
+# ── P6: WORKER path (kanban t_748fe88e, PHASE 2) — the worker, not direct SQL, settles a unit ──
+# Enqueue one unit per account. The worker (running inside the container) claims each, runs the
+# step under THAT tenant's scope (cost gate → recall → BYOK → record usage), writes the outcome to
+# work_results and releases the claim. Probe accounts have NO provider key, so the run settles as
+# 'skipped' — the point here is that the WORKER path itself ran (result written, claim released,
+# recall tenant-scoped), independent of what the run produced.
+WUA=$(uuid); WUB=$(uuid)
+owner_psql "INSERT INTO agent_work_units (id, tenant_id, agent_id, instruction) VALUES ('$WUA','$A','$A1','recall your memory'), ('$WUB','$B','$B1','recall your memory');"
+
+# Poll (worker interval is 5s) for both units to settle; a no-key run needs no network call.
+settled_a=0; settled_b=0
+for _ in $(seq 1 45); do
+  settled_a=$(owner_psql "SELECT count(*) FROM agent_work_units WHERE id='$WUA' AND status IN ('completed','failed');")
+  settled_b=$(owner_psql "SELECT count(*) FROM agent_work_units WHERE id='$WUB' AND status IN ('completed','failed');")
+  if [[ "$settled_a" == "1" && "$settled_b" == "1" ]]; then break; fi
+  sleep 1
+done
+
+check "P6a worker settled A's queued unit" "1" \
+  "$(owner_psql "SELECT count(*) FROM agent_work_units WHERE id='$WUA' AND status='completed';")"
+check "P6b worker settled B's queued unit" "1" \
+  "$(owner_psql "SELECT count(*) FROM agent_work_units WHERE id='$WUB' AND status='completed';")"
+
+# The worker wrote a durable result for each (this is the worker's write, not a direct INSERT here).
+check "P6c worker wrote A's result" "1" \
+  "$(owner_psql "SELECT count(*) FROM work_results WHERE tenant_id='$A' AND unit='$WUA';")"
+check "P6d worker wrote B's result" "1" \
+  "$(owner_psql "SELECT count(*) FROM work_results WHERE tenant_id='$B' AND unit='$WUB';")"
+
+# The worker released each claim — the lease is gone, so the unit can be re-claimed later.
+check "P6e worker released A's claim" "0" \
+  "$(owner_psql "SELECT count(*) FROM work_claims WHERE tenant_id='$A' AND unit='$WUA';")"
+check "P6f worker released B's claim" "0" \
+  "$(owner_psql "SELECT count(*) FROM work_claims WHERE tenant_id='$B' AND unit='$WUB';")"
+
+# Recall was tenant-scoped: each worker run recalled ONLY its own account's ONE fact. A scope leak
+# would recall 2 (A's 'blue' + B's 'green') — this is "B cannot recall A's fact" through the worker.
+check "P6g A's worker run recalled only A's memory (memory_recalled=1)" "1" \
+  "$(owner_psql "SELECT count(*) FROM work_results WHERE tenant_id='$A' AND unit='$WUA' AND result->>'memory_recalled' = '1';")"
+check "P6h B's worker run recalled only B's memory (memory_recalled=1)" "1" \
+  "$(owner_psql "SELECT count(*) FROM work_results WHERE tenant_id='$B' AND unit='$WUB' AND result->>'memory_recalled' = '1';")"
+
+# The run went through the real execution path (a no-key account yields status 'skipped'), not a
+# bare INSERT — proves the worker ran customer_agent::execute, not a stub.
+check "P6i worker's run used the real execution path (status=skipped for a no-key account)" "1" \
+  "$(owner_psql "SELECT count(*) FROM work_results WHERE tenant_id='$A' AND unit='$WUA' AND result->>'status' = 'skipped';")"
 
 # ── P5: deleting an account deletes its agent memory ────────────────────────────────────────────
 owner_psql "DELETE FROM accounts WHERE id = '$B';"
