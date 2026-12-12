@@ -553,3 +553,192 @@ pub(crate) async fn attribute_plan_upgrade(
     )
     .await;
 }
+
+/// Signed `POST /api/internal/events/user-upgraded` — the BADGE flip (kanban t_4be108e8, the money
+/// half's second arm).
+///
+/// Money and status travel on separate paths on purpose: the key-authenticated `upgrade-event`
+/// (above) credits the commission ledger; this HMAC-signed event flips the affiliate's dashboard
+/// badge Free → Upgraded. It is sent ONLY when the account actually carries an attribution — an
+/// organic account has no badge to flip, and no affiliate id is ever invented. The signature uses
+/// the SAME `AFFILIATE_HMAC_SECRET` as the provisioning receiver: `X-Timestamp` + `X-Signature:
+/// sha256=<hex HMAC-SHA256(timestamp.body)>`.
+pub(crate) async fn notify_funnelswift_user_upgraded(
+    state: &AppState,
+    account_id: Uuid,
+    plan_id: Uuid,
+) {
+    let referred_by: Option<Uuid> =
+        sqlx::query_scalar("SELECT referred_by_affiliate_id FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    let Some(affiliate_id) = referred_by else {
+        // Organic account: no affiliate to flip a badge for.
+        return;
+    };
+
+    let plan_slug: Option<String> = sqlx::query_scalar("SELECT slug FROM plan_tiers WHERE id = $1")
+        .bind(plan_id)
+        .fetch_optional(&state.db)
+        .await
+        .ok()
+        .flatten();
+    let Some(new_plan_tier) = plan_slug.filter(|s| !s.trim().is_empty()) else {
+        return;
+    };
+
+    let email: Option<String> =
+        sqlx::query_scalar("SELECT email FROM users WHERE tenant_id = $1 LIMIT 1")
+            .bind(account_id)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
+    let Some(email) = email else {
+        return;
+    };
+
+    send_signed_user_upgraded(&state.config, &email, affiliate_id, &new_plan_tier).await;
+}
+
+/// Fire-and-forget signed delivery of the badge-flip event. An unset secret means the flagship can
+/// verify nothing, so nothing is sent (the same "unconfigured" shape as the receiver's refusal) —
+/// sending unsigned would be a forgery-shaped delivery.
+async fn send_signed_user_upgraded(
+    config: &crate::config::AppConfig,
+    email: &str,
+    affiliate_id: Uuid,
+    new_plan_tier: &str,
+) {
+    if config.funnelswift_url.is_empty() || config.affiliate_hmac_secret.is_empty() {
+        return;
+    }
+    let body = serde_json::to_string(&user_upgraded_body(email, affiliate_id, new_plan_tier))
+        .unwrap_or_default();
+    let timestamp = chrono::Utc::now().timestamp();
+    let message = format!("{}.{}", timestamp, body);
+    let signature = sign_hmac(&config.affiliate_hmac_secret, &message);
+
+    let url = user_upgraded_url(&config.funnelswift_url);
+
+    tokio::spawn(async move {
+        let result = reqwest::Client::new()
+            .post(&url)
+            .header("X-Timestamp", timestamp.to_string())
+            .header("X-Signature", signature)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .timeout(std::time::Duration::from_secs(5))
+            .send()
+            .await;
+        match result {
+            Ok(resp) if resp.status().is_success() => {
+                tracing::info!(
+                    status = resp.status().as_u16(),
+                    "user-upgraded delivered to FunnelSwift"
+                );
+            }
+            Ok(resp) => {
+                tracing::warn!(
+                    status = resp.status().as_u16(),
+                    "user-upgraded refused by FunnelSwift"
+                );
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "user-upgraded could not be delivered to FunnelSwift");
+            }
+        }
+    });
+}
+
+/// HMAC-SHA256 over `message`, returned in the receiver's exact envelope: `sha256=<hex>`. The
+/// provisioning receiver verifies this same shape (constant-time), so the sender and receiver are
+/// one scheme — the two halves can never drift.
+fn sign_hmac(secret: &str, message: &str) -> String {
+    use hmac::{Hmac, Mac};
+    type HmacSha256 = Hmac<sha2::Sha256>;
+    let mut mac =
+        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts a key of any length");
+    mac.update(message.as_bytes());
+    format!("sha256={}", hex::encode(mac.finalize().into_bytes()))
+}
+
+/// The badge-flip event body — EXACTLY the four contract fields, nothing more (the flagship's
+/// receiver keys on them; an extra field is harmless but a missing one drops the flip).
+fn user_upgraded_body(email: &str, affiliate_id: Uuid, new_plan_tier: &str) -> serde_json::Value {
+    json!({
+        "email": email,
+        "target_app_slug": "workflowswift",
+        "affiliate_id": affiliate_id.to_string(),
+        "new_plan_tier": new_plan_tier,
+    })
+}
+
+/// The flagship endpoint for the badge flip. Trailing-slash tolerant so a misconfigured base URL
+/// cannot produce a doubled `//`.
+fn user_upgraded_url(base: &str) -> String {
+    format!(
+        "{}/api/internal/events/user-upgraded",
+        base.trim_end_matches('/')
+    )
+}
+
+#[cfg(test)]
+mod user_upgraded_tests {
+    use super::*;
+    use crate::handlers::affiliate_provision::signature_matches;
+
+    #[test]
+    fn the_sender_signs_what_the_receiver_verifies() {
+        let secret = "shared-affiliate-secret";
+        let message = "1700000000.{\"email\":\"b@example.com\"}";
+        let sig = sign_hmac(secret, message);
+        assert!(sig.starts_with("sha256="));
+        assert!(signature_matches(secret, message, &sig));
+    }
+
+    #[test]
+    fn a_tampered_message_or_key_does_not_verify() {
+        let secret = "shared-affiliate-secret";
+        let message = "1700000000.{\"email\":\"b@example.com\"}";
+        let sig = sign_hmac(secret, message);
+        // A different key must not verify, and a different message must not verify.
+        assert!(!signature_matches("other-secret", message, &sig));
+        assert!(!signature_matches(
+            secret,
+            "1700000000.{\"email\":\"evil@example.com\"}",
+            &sig
+        ));
+    }
+
+    #[test]
+    fn the_badge_event_body_carries_exactly_the_contract_fields() {
+        let affiliate = Uuid::parse_str("11111111-2222-3333-4444-555555555555").unwrap();
+        let body = user_upgraded_body("buyer@example.com", affiliate, "pro");
+        let obj = body.as_object().expect("body is an object");
+        assert_eq!(
+            obj.len(),
+            4,
+            "the body carries exactly the four contract fields"
+        );
+        assert_eq!(obj["email"], "buyer@example.com");
+        assert_eq!(obj["target_app_slug"], "workflowswift");
+        assert_eq!(obj["affiliate_id"], "11111111-2222-3333-4444-555555555555");
+        assert_eq!(obj["new_plan_tier"], "pro");
+    }
+
+    #[test]
+    fn the_badge_event_url_is_trailing_slash_tolerant() {
+        assert_eq!(
+            user_upgraded_url("http://localhost:8080"),
+            "http://localhost:8080/api/internal/events/user-upgraded"
+        );
+        assert_eq!(
+            user_upgraded_url("http://localhost:8080/"),
+            "http://localhost:8080/api/internal/events/user-upgraded"
+        );
+    }
+}

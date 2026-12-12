@@ -1137,6 +1137,16 @@ pub async fn create_checkout_session(
     let provider = if let Some(slot) = byok {
         // BYOK: charge through the workspace's own credential, under the processor's own name.
         provider_type = slot.provider;
+        // NMI reads its endpoint + username from the SAME slot row (the card rail's charge arm
+        // needs both; Stripe/PayPal ignore them). `base_url` is the slot's endpoint override — the
+        // seam a self-hosted gateway or this fleet's proof harness uses — and `username` is the NMI
+        // account login, a non-secret kept in the slot's metadata.
+        let slot_base_url = slot.base_url.clone();
+        let slot_username = slot
+            .metadata
+            .get("username")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
         json!({
             "id": String::new(),
             "provider_type": provider_type.clone(),
@@ -1145,6 +1155,8 @@ pub async fn create_checkout_session(
             "webhook_secret": String::new(),
             "is_test_mode": false,
             "byok": true,
+            "base_url": slot_base_url,
+            "username": slot_username,
         })
     } else {
         match get_active_provider(&state.db, &provider_type).await? {
@@ -1246,6 +1258,9 @@ pub async fn create_checkout_session(
     // receipt, no record. Both arms now hand the refusal to `refuse_provider_session`, which
     // records the attempt, files the ask, mails the fresh-only receipt and answers a buyer-first
     // 424; the provider's raw text stays in the server log where an operator can repair it.
+    // The session's OWN id is minted BEFORE the provider call so NMI can carry it as `order-id` —
+    // the reconciliation key that comes back on NMI's webhook.
+    let session_id = Uuid::new_v4();
     let provider_session = match provider_type.as_str() {
         "stripe" => match create_stripe_session(
             &api_key,
@@ -1309,6 +1324,46 @@ pub async fn create_checkout_session(
                 .await)
             }
         },
+        "nmi" => {
+            let base_url = provider.get("base_url").and_then(|v| v.as_str());
+            let username = provider.get("username").and_then(|v| v.as_str());
+            let order_id = session_id.to_string();
+            match create_nmi_session(
+                &api_key,
+                charged_amount,
+                currency,
+                purchasable_type,
+                &success_url,
+                &metadata,
+                NmiCharge {
+                    order_id: &order_id,
+                    base_url,
+                    username,
+                },
+            )
+            .await
+            {
+                Ok(session) => session,
+                Err(e) => {
+                    return Ok(refuse_provider_session(
+                        &state,
+                        RefusedSession {
+                            account_id,
+                            user_id,
+                            provider_type: &provider_type,
+                            purchasable_type,
+                            purchasable_id,
+                            plan_slug: &plan_slug,
+                            amount: charged_amount,
+                            currency,
+                            billing_cycle: &billing_cycle,
+                            raw: e.to_string(),
+                        },
+                    )
+                    .await)
+                }
+            }
+        }
         _ => {
             return Err(AppError::BadRequest(format!(
                 "Checkout not supported for provider type: {}",
@@ -1324,7 +1379,6 @@ pub async fn create_checkout_session(
     // money, the list price, and the discount — so a later reconciliation can answer "what did the
     // PayPal customer pay and why". `rail` is the processor name (stripe/paypal/nmi/edi), the value
     // the migration's CHECK accepts; the buyer's own two buttons are `card`/`paypal`.
-    let session_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO checkout_sessions
            (id, tenant_id, user_id, provider_type, provider_session_id,
@@ -1908,6 +1962,178 @@ async fn refuse_provider_session(
             "receipt_emailed": receipt_emailed
         })),
     )
+}
+
+/// Create an NMI Three-Step Redirect payment (step one) — the CARD rail's charge arm.
+///
+/// NMI is the `merchant_defined_field_*` gateway (David's 2026-11-04 "Stripe is out" ruling): the
+/// referring affiliate rides `merchant-defined-field-1` (this app's slug in field 2) so the shared
+/// merchant account can attribute a lifetime commission to every rebill. The two fields are read
+/// from the ACCOUNT at charge time (stamped into `metadata` as `merchant_defined_field_1`/`_2` by
+/// `create_checkout_session`) — BOTH present or NEITHER, never an empty string (some gateways treat
+/// an empty value as a value). The `recurring=add_subscription` block attaches the same fields to
+/// the subscription so NMI echoes them on every rebill.
+struct NmiCharge<'a> {
+    order_id: &'a str,
+    base_url: Option<&'a str>,
+    username: Option<&'a str>,
+}
+
+async fn create_nmi_session(
+    api_key: &str,
+    amount: f64,
+    currency: &str,
+    purchasable_type: &str,
+    success_url: &str,
+    metadata: &serde_json::Value,
+    nmi: NmiCharge<'_>,
+) -> Result<serde_json::Value, AppError> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client");
+
+    // The slot's OWN `base_url` overrides the endpoint (a self-hosted gateway, or this fleet's
+    // proof harness); then NMI_API_BASE; then the real host. Mirrors STRIPE_API_BASE/PAYPAL_API_BASE.
+    let api_base = nmi
+        .base_url
+        .filter(|u| !u.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| std::env::var("NMI_API_BASE").ok())
+        .unwrap_or_else(|| "https://secure.nmi.com".to_string())
+        .trim_end_matches('/')
+        .to_string();
+
+    let form = nmi_step_one_form(
+        api_key,
+        amount,
+        currency,
+        purchasable_type,
+        success_url,
+        metadata,
+        &nmi,
+    );
+
+    let resp = client
+        .post(format!("{}/api/transact.php", api_base))
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| AppError::UpstreamRefused(format!("NMI unreachable: {}", e)))?;
+
+    let status = resp.status();
+    // NMI answers a urlencoded body, not JSON: `response=1&responsetext=SUCCESS&form-url=…&token-id=…`.
+    let body = resp.text().await.unwrap_or_default();
+
+    if !status.is_success() {
+        let said = nmi_field(&body, &["responsetext", "error_response"])
+            .unwrap_or_else(|| clip_for_log(&body, 300));
+        return Err(AppError::UpstreamRefused(format!(
+            "NMI returned {}: {}. Nothing was charged.",
+            status.as_u16(),
+            said
+        )));
+    }
+
+    let answered_ok = nmi_field(&body, &["response"]).as_deref() == Some("1");
+    let form_url = nmi_field(&body, &["form-url", "form_url"]);
+    let token_id = nmi_field(&body, &["token-id", "token_id"]).unwrap_or_default();
+    if !answered_ok || form_url.is_none() {
+        let said = nmi_field(&body, &["responsetext", "error_response"])
+            .unwrap_or_else(|| clip_for_log(&body, 300));
+        return Err(AppError::UpstreamRefused(format!(
+            "NMI refused this payment: {}. Nothing was charged.",
+            said
+        )));
+    }
+
+    Ok(json!({
+        "id": token_id,
+        "url": form_url.unwrap_or_default(),
+    }))
+}
+
+/// The NMI Three-Step Redirect step-one form. `merchant-defined-field-1`/`-2` are added only when
+/// the account carries an attribution — never an empty string. `recurring=add_subscription` makes
+/// this sale ALSO a subscription so NMI echoes the merchant-defined fields on every rebill.
+fn nmi_step_one_form(
+    api_key: &str,
+    amount: f64,
+    currency: &str,
+    purchasable_type: &str,
+    success_url: &str,
+    metadata: &serde_json::Value,
+    nmi: &NmiCharge<'_>,
+) -> Vec<(String, String)> {
+    let dollars = format!("{amount:.2}");
+    let mut form = vec![
+        ("security-key".to_string(), api_key.to_string()),
+        ("type".to_string(), "sale".to_string()),
+        ("amount".to_string(), dollars.clone()),
+        ("currency".to_string(), currency.to_uppercase()),
+        ("order-id".to_string(), nmi.order_id.to_string()),
+        (
+            "order-description".to_string(),
+            format!("{} purchase", purchasable_type.replace('_', " ")),
+        ),
+        ("redirect-url".to_string(), success_url.to_string()),
+    ];
+
+    // Affiliate attribution — BOTH fields or NEITHER.
+    let mdf1 = metadata
+        .get("merchant_defined_field_1")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let mdf2 = metadata
+        .get("merchant_defined_field_2")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    if let (Some(affiliate), Some(slug)) = (mdf1, mdf2) {
+        form.push((
+            "merchant-defined-field-1".to_string(),
+            affiliate.to_string(),
+        ));
+        form.push(("merchant-defined-field-2".to_string(), slug.to_string()));
+    }
+
+    // Recurring subscription: the same fields ride every rebill. A monthly cycle rebills every
+    // month, a yearly cycle every 12 — NMI's `month_frequency` with `day_of_month` = today.
+    let cycle = metadata
+        .get("billing_cycle")
+        .and_then(|v| v.as_str())
+        .unwrap_or("monthly");
+    let month_frequency =
+        if cycle.eq_ignore_ascii_case("yearly") || cycle.eq_ignore_ascii_case("annual") {
+            "12"
+        } else {
+            "1"
+        };
+    form.push(("recurring".to_string(), "add_subscription".to_string()));
+    form.push(("plan_payments".to_string(), "0".to_string()));
+    form.push(("plan_amount".to_string(), dollars));
+    form.push(("month_frequency".to_string(), month_frequency.to_string()));
+    form.push((
+        "day_of_month".to_string(),
+        chrono::Utc::now().format("%d").to_string(),
+    ));
+
+    if let Some(u) = nmi.username.filter(|u| !u.trim().is_empty()) {
+        form.push(("username".to_string(), u.trim().to_string()));
+    }
+
+    form
+}
+
+/// Read one field out of an NMI urlencoded body (`a=b&c=d`, percent-decoded). Accepts both NMI's
+/// hyphen and underscore spellings, mirroring the webhook receiver's leniency.
+fn nmi_field(body: &str, names: &[&str]) -> Option<String> {
+    for (key, value) in url::form_urlencoded::parse(body.as_bytes()) {
+        if names.iter().any(|n| key.eq_ignore_ascii_case(n)) && !value.is_empty() {
+            return Some(value.into_owned());
+        }
+    }
+    None
 }
 
 /// Create a Stripe checkout session via Stripe API
@@ -2847,6 +3073,14 @@ async fn handle_checkout_completed(
                     _session_id,
                 )
                 .await;
+                // The badge flip (kanban t_4be108e8): a signed `user-upgraded` event, sent only when
+                // the account is actually attributed — an organic account has no badge to flip.
+                crate::handlers::plan_handler::notify_funnelswift_user_upgraded(
+                    state,
+                    _session_account_id,
+                    plan_id,
+                )
+                .await;
             }
         }
     }
@@ -3723,5 +3957,85 @@ mod payment_key_check_tests {
         assert_eq!(provider_display("stripe"), "Stripe");
         assert_eq!(provider_display("paypal"), "PayPal");
         assert_eq!(provider_display("adyen"), "adyen");
+    }
+}
+
+#[cfg(test)]
+mod nmi_charge_tests {
+    use super::*;
+
+    fn form_with(attributed: bool) -> Vec<(String, String)> {
+        let mut metadata = serde_json::json!({ "billing_cycle": "monthly" });
+        if attributed {
+            metadata["merchant_defined_field_1"] =
+                serde_json::json!("11111111-2222-3333-4444-555555555555");
+            metadata["merchant_defined_field_2"] = serde_json::json!("workflowswift");
+        }
+        let nmi = NmiCharge {
+            order_id: "order-1",
+            base_url: None,
+            username: Some("merchant-user"),
+        };
+        nmi_step_one_form(
+            "sekrit-key",
+            99.0,
+            "USD",
+            "plan",
+            "https://app.workflowswift.com/upgrade/ok",
+            &metadata,
+            &nmi,
+        )
+    }
+
+    fn value<'a>(form: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        form.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn an_attributed_account_carries_both_merchant_defined_fields() {
+        let form = form_with(true);
+        assert_eq!(
+            value(&form, "merchant-defined-field-1"),
+            Some("11111111-2222-3333-4444-555555555555")
+        );
+        assert_eq!(
+            value(&form, "merchant-defined-field-2"),
+            Some("workflowswift")
+        );
+    }
+
+    #[test]
+    fn an_organic_account_sends_neither_merchant_defined_field() {
+        let form = form_with(false);
+        assert!(value(&form, "merchant-defined-field-1").is_none());
+        assert!(value(&form, "merchant-defined-field-2").is_none());
+    }
+
+    #[test]
+    fn the_sale_also_establishes_a_recurring_subscription() {
+        let form = form_with(false);
+        assert_eq!(value(&form, "type"), Some("sale"));
+        assert_eq!(value(&form, "recurring"), Some("add_subscription"));
+        assert_eq!(value(&form, "plan_payments"), Some("0"));
+        assert_eq!(value(&form, "month_frequency"), Some("1"));
+        assert!(value(&form, "day_of_month").is_some());
+        assert_eq!(value(&form, "username"), Some("merchant-user"));
+    }
+
+    #[test]
+    fn nmi_field_reads_hyphen_and_underscore_spellings_and_decodes() {
+        let body = "response=1&responsetext=SUCCESS&form-url=https%3A%2F%2Fsecure.nmi.com%2Fv2%2Fthree-step%2Ftok&token-id=abc123";
+        assert_eq!(
+            nmi_field(body, &["form-url"]),
+            Some("https://secure.nmi.com/v2/three-step/tok".to_string())
+        );
+        assert_eq!(
+            nmi_field(body, &["token_id", "token-id"]),
+            Some("abc123".to_string())
+        );
+        assert_eq!(nmi_field(body, &["response"]), Some("1".to_string()));
+        assert_eq!(nmi_field(body, &["missing"]), None);
     }
 }

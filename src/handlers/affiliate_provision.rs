@@ -54,7 +54,7 @@ pub struct ProvisionRequest {
 /// Constant-time verify of a hex HMAC-SHA256 over `message` against `sha256=<hex>`. `verify_slice`
 /// is the constant-time property a signature check needs; `hex::decode` on the supplied value means
 /// a malformed hex never reaches the comparison.
-fn signature_matches(secret: &str, message: &str, given: &str) -> bool {
+pub(crate) fn signature_matches(secret: &str, message: &str, given: &str) -> bool {
     let Some(given_hex) = given.trim().strip_prefix("sha256=") else {
         return false;
     };
