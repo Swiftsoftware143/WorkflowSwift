@@ -19,6 +19,7 @@ mod config;
 mod credential_watch;
 // Per-tenant customer-agent runtime (ARCHITECTURE 4.21, kanban t_278dcf7d): same shipped skills,
 // empty per-tenant memory, no path to our platform bots.
+mod agent_worker;
 mod customer_agent;
 mod db;
 mod email;
@@ -403,6 +404,11 @@ async fn main() {
     // t_1ff4b916). It only wakes steps whose due time has passed and hands them
     // to the same engine (src/execution.rs) — it is not a second executor.
     execution_worker::spawn(state.clone());
+
+    // Customer-agent worker pool (kanban t_748fe88e, PHASE 2): settles queued agent_work_units —
+    // claim → cost-gate → run under the tenant's own BYOK key + memory → result → release. Never
+    // fatal, and never touches another tenant's rows (each unit runs in its own tenant_scope).
+    crate::agent_worker::spawn(state.clone());
 
     // Research RECORDS worker (kanban t_a210cdb0): settles the research outbox (so the push's 202
     // is honest — the workflow runs here, not in the request) and runs retention (archive expired

@@ -603,12 +603,8 @@ fn build_prompt(instruction: &str, memories: &[(String, String)]) -> String {
     )
 }
 
-/// POST /api/v1/agent/run — the customer agent's one execution path.
-///
-/// Assembles a prompt from the SHIPPED skills (read-only) + THIS tenant's memories (RLS-scoped),
-/// then makes exactly ONE outbound call: the tenant's own BYOK provider. The per-account cost gate
-/// (kill switch + daily cap) is checked first. There is no platform credential, no queue, no MCP
-/// tool and no deploy path reachable from here.
+/// POST /api/v1/agent/run — the customer agent's synchronous execution path. Validates the
+/// instruction, then delegates to [`execute`] (the one shared run the worker also uses).
 pub async fn run(
     State(s): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -619,11 +615,37 @@ pub async fn run(
     if instruction.is_empty() {
         return Err(AppError::BadRequest("An instruction is required".into()));
     }
+    let outcome = execute(
+        &s.db,
+        aid,
+        &instruction,
+        req.agent_id,
+        req.provider.as_deref(),
+        req.model.as_deref(),
+    )
+    .await?;
+    Ok(Json(outcome))
+}
 
+/// The ONE shared customer-agent run, used by the synchronous `/run` handler AND the background
+/// worker pool (src/agent_worker.rs) so the two paths cannot drift apart.
+///
+/// Assembles a prompt from the SHIPPED skills (read-only) + THIS tenant's memories (RLS-scoped),
+/// then makes exactly ONE outbound call: the tenant's own BYOK provider. The per-account cost gate
+/// (kill switch + daily cap) is checked first and a completed run is charged after. There is no
+/// platform credential, no queue, no MCP tool and no deploy path reachable from here.
+pub async fn execute(
+    db: &PgPool,
+    aid: Uuid,
+    instruction: &str,
+    agent_id: Option<Uuid>,
+    provider_named: Option<&str>,
+    model_named: Option<&str>,
+) -> Result<serde_json::Value, AppError> {
     // Cost gate first: a killed or capped account does no work at all.
-    match cost_gate(&s.db, aid).await? {
+    match cost_gate(db, aid).await? {
         CostGate::KillSwitch => {
-            return Ok(Json(json!({
+            return Ok(json!({
                 "status": "skipped",
                 "answer": null,
                 "provider": null,
@@ -631,10 +653,10 @@ pub async fn run(
                 "reason": "this account's agents are switched off",
                 "memory_recalled": 0,
                 "skills_library_version": SKILLS_LIBRARY_VERSION,
-            })));
+            }));
         }
         CostGate::CapReached => {
-            return Ok(Json(json!({
+            return Ok(json!({
                 "status": "skipped",
                 "answer": null,
                 "provider": null,
@@ -642,36 +664,36 @@ pub async fn run(
                 "reason": "this account's daily agent allowance is used up",
                 "memory_recalled": 0,
                 "skills_library_version": SKILLS_LIBRARY_VERSION,
-            })));
+            }));
         }
         CostGate::Allowed => {}
     }
 
     // This tenant's memories — the ONLY data the agent may recall. RLS + explicit tenant_id
     // (and an optional agent filter, still within this tenant).
-    let memories: Vec<(String, String)> = match req.agent_id {
+    let memories: Vec<(String, String)> = match agent_id {
         Some(agent_id) => {
             sqlx::query_as(
                 "SELECT key, value FROM agent_memory WHERE tenant_id = $1 AND agent_id = $2",
             )
             .bind(aid)
             .bind(agent_id)
-            .fetch_all(&s.db)
+            .fetch_all(db)
             .await?
         }
         None => {
             sqlx::query_as("SELECT key, value FROM agent_memory WHERE tenant_id = $1")
                 .bind(aid)
-                .fetch_all(&s.db)
+                .fetch_all(db)
                 .await?
         }
     };
 
     // Resolve the provider: a named one must be in the vocabulary; otherwise the first connected.
-    let (provider, api_key) = match req.provider.as_deref() {
+    let (provider, api_key) = match provider_named {
         Some(named) => {
             let Some(provider) = resolve_provider(named) else {
-                return Ok(Json(json!({
+                return Ok(json!({
                     "status": "skipped",
                     "answer": null,
                     "provider": named,
@@ -683,15 +705,15 @@ pub async fn run(
                     ),
                     "memory_recalled": memories.len(),
                     "skills_library_version": SKILLS_LIBRARY_VERSION,
-                })));
+                }));
             };
             let stored =
-                crate::handlers::provider_keys_handler::get_provider_key(&s.db, aid, provider.key)
+                crate::handlers::provider_keys_handler::get_provider_key(db, aid, provider.key)
                     .await?;
             match stored {
                 Some((api_key, _base_url, _metadata)) if !api_key.is_empty() => (provider, api_key),
                 _ => {
-                    return Ok(Json(json!({
+                    return Ok(json!({
                         "status": "skipped",
                         "answer": null,
                         "provider": provider.key,
@@ -703,14 +725,14 @@ pub async fn run(
                         ),
                         "memory_recalled": memories.len(),
                         "skills_library_version": SKILLS_LIBRARY_VERSION,
-                    })));
+                    }));
                 }
             }
         }
-        None => match first_connected_provider(&s.db, aid).await? {
+        None => match first_connected_provider(db, aid).await? {
             Some((provider, api_key)) => (provider, api_key),
             None => {
-                return Ok(Json(json!({
+                return Ok(json!({
                     "status": "skipped",
                     "answer": null,
                     "provider": null,
@@ -722,19 +744,17 @@ pub async fn run(
                     ),
                     "memory_recalled": memories.len(),
                     "skills_library_version": SKILLS_LIBRARY_VERSION,
-                })));
+                }));
             }
         },
     };
 
-    let model = req
-        .model
-        .as_deref()
+    let model = model_named
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .unwrap_or(provider.default_model);
 
-    let prompt = build_prompt(&instruction, &memories);
+    let prompt = build_prompt(instruction, &memories);
 
     let call = crate::ai_llm::generate(provider, model, &api_key, &prompt).await;
 
@@ -746,9 +766,9 @@ pub async fn run(
                 None
             };
             // A completed run charges the account's daily counter a nominal amount.
-            record_usage(&s.db, aid, 1).await?;
+            record_usage(db, aid, 1).await?;
             match answer {
-                Some(text) => Ok(Json(json!({
+                Some(text) => Ok(json!({
                     "status": "completed",
                     "answer": text,
                     "provider": provider.key,
@@ -756,8 +776,8 @@ pub async fn run(
                     "reason": null,
                     "memory_recalled": memories.len(),
                     "skills_library_version": SKILLS_LIBRARY_VERSION,
-                }))),
-                None => Ok(Json(json!({
+                })),
+                None => Ok(json!({
                     "status": "error",
                     "answer": null,
                     "provider": provider.key,
@@ -768,10 +788,10 @@ pub async fn run(
                     ),
                     "memory_recalled": memories.len(),
                     "skills_library_version": SKILLS_LIBRARY_VERSION,
-                }))),
+                })),
             }
         }
-        Err(e) => Ok(Json(json!({
+        Err(e) => Ok(json!({
             "status": "error",
             "answer": null,
             "provider": provider.key,
@@ -779,8 +799,53 @@ pub async fn run(
             "reason": e,
             "memory_recalled": memories.len(),
             "skills_library_version": SKILLS_LIBRARY_VERSION,
-        }))),
+        })),
     }
+}
+
+/// POST /api/v1/agent/work — enqueue one instruction for the background worker pool. INTERNAL:
+/// this is the automation tier's door (no human screen); the row lands in `agent_work_units`
+/// (migration 168) as 'pending' and `src/agent_worker.rs` claims, runs and settles it on its next
+/// tick. The instruction itself is never executed here.
+#[derive(Deserialize)]
+pub struct EnqueueRequest {
+    pub agent_id: Uuid,
+    pub instruction: String,
+}
+
+pub async fn enqueue(
+    State(s): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<EnqueueRequest>,
+) -> Result<impl axum::response::IntoResponse, AppError> {
+    let aid = tenant_of(&claims)?;
+    let instruction = req.instruction.trim();
+    if instruction.is_empty() {
+        return Err(AppError::BadRequest("An instruction is required".into()));
+    }
+    let owns_agent: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agents WHERE id = $1 AND tenant_id = $2)")
+            .bind(req.agent_id)
+            .bind(aid)
+            .fetch_one(&s.db)
+            .await?;
+    if !owns_agent {
+        return Err(AppError::NotFound("Agent not found".into()));
+    }
+    let row: (Uuid, String) = sqlx::query_as(
+        r#"INSERT INTO agent_work_units (tenant_id, agent_id, instruction)
+           VALUES ($1, $2, $3)
+           RETURNING id, status"#,
+    )
+    .bind(aid)
+    .bind(req.agent_id)
+    .bind(instruction)
+    .fetch_one(&s.db)
+    .await?;
+
+    Ok(Json(
+        json!({ "id": row.0, "status": "queued", "queue_status": row.1 }),
+    ))
 }
 
 fn tenant_of(claims: &Claims) -> Result<Uuid, AppError> {

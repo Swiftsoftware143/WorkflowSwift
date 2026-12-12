@@ -401,6 +401,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/memory/{id}", delete(crate::customer_agent::forget))
         .route("/claim", post(crate::customer_agent::claim))
         .route("/release", post(crate::customer_agent::release))
+        .route("/work", post(crate::customer_agent::enqueue))
         .route("/run", post(crate::customer_agent::run));
 
     let dashboard_routes = Router::new()
