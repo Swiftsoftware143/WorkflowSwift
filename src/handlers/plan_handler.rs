@@ -9,6 +9,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::auth::models::Claims;
+use crate::billing::rails::{self, Rail};
 use crate::error::{ApiResult, AppError};
 use crate::features;
 use crate::models::plan::*;
@@ -32,7 +33,39 @@ pub async fn list_plans(State(state): State<AppState>) -> ApiResult<impl IntoRes
     .fetch_all(&state.db)
     .await?;
 
-    Ok(Json(json!({"plans": plans})))
+    // TWO RAILS AT THE TILL (ARCHITECTURE 4.17): the plan's own price IS the card price (list − 5%);
+    // the list price PayPal pays is derived here, in one place, so the console can never word or
+    // price it differently. Additive — every field the screen read before is unchanged.
+    let priced: Vec<serde_json::Value> = plans
+        .iter()
+        .map(|p| {
+            let mut v = serde_json::to_value(p).unwrap_or(json!({}));
+            v["pricing"] = json!({
+                "monthly": rail_pricing(p.price_monthly.as_deref().and_then(rails::decimal_cents)),
+                "yearly": rail_pricing(p.price_yearly.as_deref().and_then(rails::decimal_cents)),
+            });
+            v["card_discount_copy"] = json!(rails::CARD_DISCOUNT_COPY);
+            v
+        })
+        .collect();
+
+    Ok(Json(json!({"plans": priced})))
+}
+
+/// The two prices a plan's term sells at, in integer cents: the card price (list − 5%) and the list
+/// price PayPal pays. `null` when the term has no price, so a screen never invents a number.
+fn rail_pricing(cents: Option<i64>) -> serde_json::Value {
+    match cents {
+        Some(c) if c > 0 => {
+            let p = rails::prices_for(Rail::Card, c);
+            json!({
+                "card_cents": p.charged_cents,
+                "list_cents": p.list_cents,
+                "discount_cents": p.discount_cents,
+            })
+        }
+        _ => serde_json::Value::Null,
+    }
 }
 
 /// `GET /api/v1/public/plans` — the ANONYMOUS price list the marketing pricing page reads.

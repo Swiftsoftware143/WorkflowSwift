@@ -9,6 +9,7 @@
 )]
 mod ai_llm;
 mod auth;
+mod billing;
 mod billing_instructions;
 mod body_rejection;
 mod branding;

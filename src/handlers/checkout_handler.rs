@@ -8,6 +8,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::auth::models::Claims;
+use crate::billing::rails::{self, Rail};
 use crate::email;
 use crate::error::{ApiResult, AppError};
 use crate::security::address_identity::{self, AddressIdentity};
@@ -1040,6 +1041,23 @@ pub async fn create_checkout_session(
         (requested_amount, String::new())
     };
 
+    // ── THE RAIL (card | paypal), CHOSEN AT THE TILL ─────────────────────────────────────────────
+    // ARCHITECTURE 4.17. The rail is never remembered in a cookie and never defaulted to PayPal: a
+    // buyer presses one of two buttons, and that press names the rail. An absent rail keeps the
+    // legacy behaviour (a caller that named only `provider_type` is read as the card rail — the
+    // discount rail the old single-button flow sold). A malformed rail is refused in words.
+    let rail = match req.get("rail").and_then(|v| v.as_str()) {
+        Some(raw) => Some(Rail::parse(raw).ok_or_else(|| {
+            AppError::BadRequest("rail must be \"card\" or \"paypal\". Nothing was charged.".into())
+        })?),
+        None => None,
+    };
+    // The PayPal rail is its own slot: force the PayPal processor so the card BYOK slot below can
+    // never be charged at the list price. The card rail keeps whatever card processor is resolved.
+    if rail == Some(Rail::Paypal) {
+        provider_type = "paypal".to_string();
+    }
+
     let currency = req
         .get("currency")
         .and_then(|v| v.as_str())
@@ -1082,7 +1100,11 @@ pub async fn create_checkout_session(
     //       on this install today and it must keep working),
     //   (4) refusal in words, with NO purchase row written (no checkout_session). The operator's
     //       plan request is still filed on that arm, as it was before this port.
-    let byok = if let Some((slot_provider, _)) =
+    // The PayPal rail never rides a card BYOK slot (stripe/nmi/epi are card processors; PayPal is
+    // its own rail and resolves below through `get_active_provider(db, "paypal")`).
+    let byok = if rail == Some(Rail::Paypal) {
+        None
+    } else if let Some((slot_provider, _)) =
         crate::payment_processors::active_for(&state.db, account_id).await
     {
         crate::payment_processors::load(&state.db, account_id, &slot_provider)
@@ -1180,6 +1202,22 @@ pub async fn create_checkout_session(
 
     let api_key = provider["api_key"].as_str().unwrap_or("").to_string();
 
+    // ── THE MONEY, IN EXACT CENTS, DERIVED IN ONE PLACE ───────────────────────────────────────────
+    // `amount` is the plan's own term price (today's price = the card price, NUMERIC -> float8 ->
+    // f64). The conversion to cents is the same `(x * 100).round()` the provider arms already use,
+    // exact for the 2-decimal catalogue prices this install sells; the 5% is then applied by
+    // `rails::prices_for` in integer cents and nowhere else.
+    let effective_rail = rail.unwrap_or_else(|| {
+        if provider_type.eq_ignore_ascii_case("paypal") {
+            Rail::Paypal
+        } else {
+            Rail::Card
+        }
+    });
+    let card_cents = (amount * 100.0).round() as i64;
+    let prices = rails::prices_for(effective_rail, card_cents);
+    let charged_amount = prices.charged_cents as f64 / 100.0;
+
     // Create checkout session with the provider.
     //
     // A REFUSAL HERE IS THE BUYER'S ARM, NOT AN AppError (2026-11-19). The bare `?` these calls
@@ -1191,7 +1229,7 @@ pub async fn create_checkout_session(
     let provider_session = match provider_type.as_str() {
         "stripe" => match create_stripe_session(
             &api_key,
-            amount,
+            charged_amount,
             currency,
             purchasable_type,
             &success_url,
@@ -1211,7 +1249,7 @@ pub async fn create_checkout_session(
                         purchasable_type,
                         purchasable_id,
                         plan_slug: &plan_slug,
-                        amount,
+                        amount: charged_amount,
                         currency,
                         billing_cycle: &billing_cycle,
                         raw: e.to_string(),
@@ -1222,7 +1260,7 @@ pub async fn create_checkout_session(
         },
         "paypal" => match create_paypal_session(
             &api_key,
-            amount,
+            charged_amount,
             currency,
             purchasable_type,
             &success_url,
@@ -1242,7 +1280,7 @@ pub async fn create_checkout_session(
                         purchasable_type,
                         purchasable_id,
                         plan_slug: &plan_slug,
-                        amount,
+                        amount: charged_amount,
                         currency,
                         billing_cycle: &billing_cycle,
                         raw: e.to_string(),
@@ -1262,13 +1300,17 @@ pub async fn create_checkout_session(
     let provider_session_id = provider_session["id"].as_str().unwrap_or("");
     let checkout_url = provider_session["url"].as_str().unwrap_or("");
 
-    // Store the checkout session in our database
+    // Store the checkout session in our database, WITH THE SALE RECORD: the rail that took the
+    // money, the list price, and the discount — so a later reconciliation can answer "what did the
+    // PayPal customer pay and why". `rail` is the processor name (stripe/paypal/nmi/edi), the value
+    // the migration's CHECK accepts; the buyer's own two buttons are `card`/`paypal`.
     let session_id = Uuid::new_v4();
     sqlx::query(
         r#"INSERT INTO checkout_sessions
            (id, tenant_id, user_id, provider_type, provider_session_id,
-            purchasable_type, purchasable_id, amount, currency, status, metadata)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10)"#,
+            purchasable_type, purchasable_id, amount, currency, status, metadata,
+            rail, list_amount_cents, discount_cents)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11, $12, $13)"#,
     )
     .bind(session_id)
     .bind(account_id)
@@ -1277,9 +1319,12 @@ pub async fn create_checkout_session(
     .bind(provider_session_id)
     .bind(purchasable_type)
     .bind(purchasable_id)
-    .bind(amount)
+    .bind(charged_amount)
     .bind(currency)
     .bind(&metadata)
+    .bind(&provider_type)
+    .bind(prices.list_cents)
+    .bind(prices.discount_cents)
     .execute(&state.db)
     .await?;
 
@@ -1290,6 +1335,10 @@ pub async fn create_checkout_session(
             "provider_session_id": provider_session_id,
             "checkout_url": checkout_url,
             "provider_type": provider_type,
+            "rail": effective_rail.as_str(),
+            "amount_cents": prices.charged_cents,
+            "list_cents": prices.list_cents,
+            "discount_cents": prices.discount_cents,
         })),
     ))
 }
@@ -1350,6 +1399,20 @@ pub async fn checkout_status(
         }
     };
 
+    // TWO RAILS AT THE TILL (ARCHITECTURE 4.17). The till offers two ways to pay, and this status
+    // tells the console which buttons it may paint. The card rail charges list − 5% through our
+    // merchant account (NMI/EDI); this install has no NMI/EPI charge arm yet, so the card button
+    // stays behind that switch. The PayPal rail charges list and is offered only when PayPal holds
+    // a readable credential. Neither rail is remembered in a cookie: a buyer's button names the rail.
+    let paypal_ready = matches!(
+        get_active_provider(&state.db, "paypal").await,
+        Ok(Some(p)) if !p["api_key"].as_str().unwrap_or("").trim().is_empty()
+    );
+    // Switch for the NMI/EPI checkout card: flips true the moment a merchant-account card processor
+    // can actually be charged. Until then a card button would take money through a rail we do not
+    // run — the one thing this card refuses to ship.
+    let card_ready = false;
+
     // CONTRACT PARITY (2026-11-16): every sibling app answers `upgrade_path` + `provider` on this
     // route, and FunnelSwift's own comment calls it a fleet contract — "Every sibling app answers an
     // `upgrade_path` for exactly this". This app did not, so a console (or a cross-app page) written
@@ -1401,6 +1464,23 @@ pub async fn checkout_status(
         "payment_instructions": crate::billing_instructions::load(&state.db)
             .await
             .unwrap_or_default(),
+
+        // TWO RAILS (ARCHITECTURE 4.17): which buttons the till may paint, and the pinned copy.
+        // The card rail is offered only when a merchant-account card processor can actually take
+        // money; PayPal is offered only when it holds a credential. A button the console must NOT
+        // paint is `available: false` with a machine reason, so no surface can offer a rail that
+        // cannot take money.
+        "rails": {
+            "card": {
+                "available": card_ready,
+                "reason": if card_ready { serde_json::Value::Null } else { json!("card_payments_not_open") },
+            },
+            "paypal": {
+                "available": paypal_ready,
+                "reason": if paypal_ready { serde_json::Value::Null } else { json!("paypal_not_configured") },
+            },
+        },
+        "card_discount_copy": crate::billing::rails::CARD_DISCOUNT_COPY,
     })))
 }
 
@@ -3210,6 +3290,7 @@ pub async fn list_checkout_sessions(
     let rows = sqlx::query(
         r#"SELECT id, provider_type, purchasable_type, purchasable_id::text,
                   amount::text, currency, status, provider_session_id,
+                  rail, list_amount_cents, discount_cents, refund_amount_cents,
                   metadata -> 'credential_delivery' AS credential_delivery,
                   created_at, updated_at
            FROM checkout_sessions
@@ -3230,6 +3311,10 @@ pub async fn list_checkout_sessions(
             "amount": r.try_get::<&str,_>("amount").unwrap_or("0"),
             "currency": r.try_get::<&str,_>("currency").unwrap_or(""),
             "status": r.try_get::<&str,_>("status").unwrap_or(""),
+            "rail": r.try_get::<Option<&str>,_>("rail").unwrap_or(None),
+            "list_amount_cents": r.try_get::<Option<i64>,_>("list_amount_cents").unwrap_or(None),
+            "discount_cents": r.try_get::<Option<i64>,_>("discount_cents").unwrap_or(None),
+            "refund_amount_cents": r.try_get::<Option<i64>,_>("refund_amount_cents").unwrap_or(None),
             "credential_delivery": r.try_get::<Option<serde_json::Value>,_>("credential_delivery").unwrap_or(None),
             "provider_session_id": r.try_get::<Option<&str>,_>("provider_session_id").unwrap_or(None),
             "created_at": r.try_get::<chrono::DateTime<chrono::Utc>,_>("created_at")

@@ -85,6 +85,8 @@ const PlanView = () => {
               <div class="text-right">
                 <div class="text-lg font-extrabold text-gray-900">$${fmtAmt(p.price_monthly)}<span class="text-xs text-gray-500 font-normal">/mo</span></div>
                 ${Number(p.price_yearly) > 0 ? html`<div class="text-xs text-gray-500" data-plan-yearly=${String(p.price_yearly)}>$${fmtAmt(p.price_yearly)} billed yearly</div>` : ''}
+                ${railPriceNote(p, 'monthly')}
+                ${railPriceNote(p, 'yearly')}
               </div>
             </div>
             ${p.description ? html`<p class="text-xs text-gray-500 mt-1">${p.description}</p>` : ''}
@@ -92,9 +94,14 @@ const PlanView = () => {
               ${isCurrent(p)
                 ? html`<span class="chip">Current plan</span>`
                 : (planTerms(p).length
-                    ? html`${planPayUrl(p) ? html`<a class="btn text-sm" data-pay-link=${p.id} href=${planPayUrl(p)} target="_blank" rel="noopener">${'Open payment page — ' + (p.name || p.slug)}</a>` : ''}${(S.checkoutStatus && S.checkoutStatus.can_purchase === false) || !!planPayUrl(p)
-                        ? planTerms(p).map(t => html`<button class="${planPayUrl(p) ? 'btn-outline' : 'btn'} text-sm" data-ask-plan="${p.id}" data-plan-term="${t.term}" onClick=${() => askForPlan(p, t.term)}>${(planPayUrl(p) ? 'Ask for ' : 'Request ') + (p.name || p.slug)} — ${t.label}</button>`)
-                        : planTerms(p).map(t => html`<button class="btn text-sm" data-plan-term="${t.term}" onClick=${() => startCheckout(p, t.term)} disabled=${S.checkoutBusy}>${S.checkoutBusy ? 'Starting…' : ('Upgrade — ' + t.label)}</button>`)}`
+                    ? html`
+                      ${planPayUrl(p) ? html`<a class="btn text-sm" data-pay-link=${p.id} href=${planPayUrl(p)} target="_blank" rel="noopener">${'Open payment page — ' + (p.name || p.slug)}</a>` : ''}
+                      ${railButton(p, 'card')}
+                      ${railButton(p, 'paypal')}
+                      ${(railAvailable('card') || railAvailable('paypal'))
+                        ? ''
+                        : planTerms(p).map(t => html`<button class="${planPayUrl(p) ? 'btn-outline' : 'btn'} text-sm" data-ask-plan="${p.id}" data-plan-term="${t.term}" onClick=${() => askForPlan(p, t.term)}>${(planPayUrl(p) ? 'Ask for ' : 'Request ') + (p.name || p.slug)} — ${t.label}</button>`)}
+                    `
                     : html`<span class="text-xs text-gray-400">Free — no payment needed</span>`)}
             </div>
           </div>`)}
@@ -246,6 +253,50 @@ const planPayUrl = (p) => {
   try { const u = new URL(raw); return (u.protocol === 'https:' || u.protocol === 'http:') ? raw : ''; } catch (e) { return ''; }
 };
 
+// TWO RAILS AT THE TILL (ARCHITECTURE 4.17). The plan's own price is the CARD price (list − 5%);
+// the list price PayPal pays is served by GET /api/v1/plans as integer cents (`pricing.<term>`), so
+// the console never re-derives the percentage — it only prints what the API sent. The two buttons
+// are painted ONLY for a rail the till reports available (GET /checkout/status → `rails.*`): a card
+// button is never shipped on an install that cannot take a card.
+
+const fmtCents = (c) => {
+  const n = Number(c);
+  if (c === null || c === undefined || isNaN(n)) return '—';
+  return '$' + (n / 100).toFixed(2);
+};
+
+const railPrices = (p, term) => {
+  const pr = p && p.pricing && p.pricing[term];
+  if (!pr || pr.card_cents == null || pr.list_cents == null) return null;
+  return { card: pr.card_cents, list: pr.list_cents };
+};
+
+const railAvailable = (rail) => !!(S.checkoutStatus && S.checkoutStatus.rails
+  && S.checkoutStatus.rails[rail] && S.checkoutStatus.rails[rail].available);
+
+const railDiscountCopy = () => (S.checkoutStatus && S.checkoutStatus.card_discount_copy)
+  || '5% off when you pay by card';
+
+const railPriceNote = (p, term) => {
+  const pr = railPrices(p, term);
+  if (!pr) return '';
+  const unit = term === 'yearly' ? 'year' : 'month';
+  return html`<div class="text-xs text-gray-500 mt-0.5" data-rail-note="${term}" data-rail-list=${pr.list} data-rail-card=${pr.card}>Card ${fmtCents(pr.card)}/${unit} (${railDiscountCopy()}) · PayPal ${fmtCents(pr.list)}/${unit}</div>`;
+};
+
+const railButton = (p, rail) => {
+  if (!railAvailable(rail)) return [];
+  return planTerms(p).map(t => {
+    const pr = railPrices(p, t.term);
+    if (!pr) return null;
+    const cents = rail === 'paypal' ? pr.list : pr.card;
+    const unit = t.term === 'yearly' ? '/yr' : '/mo';
+    const label = (rail === 'paypal' ? 'PayPal — ' : 'Credit card — ') + fmtCents(cents) + unit
+      + (rail === 'card' ? ' (' + railDiscountCopy() + ')' : '');
+    return html`<button class="btn text-sm" data-plan-rail="${rail}" data-plan-term="${t.term}" onClick=${() => startCheckout(p, t.term, rail)} disabled=${S.checkoutBusy}>${S.checkoutBusy ? 'Starting…' : label}</button>`;
+  }).filter(Boolean);
+};
+
 const loadCheckoutStatus = async () => {
   try { S.checkoutStatus = await API.checkoutStatus(); } catch (e) { S.checkoutStatus = null; }
   renderApp();
@@ -266,14 +317,18 @@ const askForPlan = (p, term) => {
 // chose, so the console sends `price_monthly` or `price_yearly` — never an invented figure — and
 // names the term (2026-11-10).
 
-const startCheckout = async (p, term) => {
+const startCheckout = async (p, term, rail) => {
   if (S.checkoutBusy) return;
   const chosen = planTerms(p).find(t => t.term === (term === 'yearly' ? 'yearly' : 'monthly'));
   if (!chosen) return;
   S.checkoutBusy = true; S.checkoutMsg = null; S.requestForPlan = null; S.requestPlanMsg = null; renderApp();
   try {
+    // The rail is chosen at the till — the button the buyer pressed. It is never remembered in a
+    // cookie and never defaulted to PayPal. The server charges the card rail list − 5% and PayPal
+    // the list price; this console sends today's price (the card price) and lets the server derive
+    // the list, so the percentage lives in exactly one place.
     const r = await API.createCheckout({
-      purchasable_type: 'plan', purchasable_id: p.id, provider_type: 'stripe',
+      purchasable_type: 'plan', purchasable_id: p.id, rail: (rail === 'paypal' ? 'paypal' : 'card'),
       amount: chosen.amount, currency: 'USD', billing_cycle: chosen.term,
       success_url: '/', cancel_url: '/',
     });
