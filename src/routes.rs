@@ -298,6 +298,11 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/{id}/run",
             post(handlers::automation_handler::run_automation),
+        )
+        // The run history of one automation (kanban t_1a57e128), newest first.
+        .route(
+            "/{id}/runs",
+            get(handlers::automation_handler::list_automation_runs),
         );
 
     let account_routes = Router::new()

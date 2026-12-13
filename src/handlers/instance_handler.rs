@@ -517,6 +517,13 @@ pub async fn n8n_run_outcome(
         return Err(AppError::Unauthorized);
     }
 
+    // Automation runs (kanban t_1a57e128) report back with a `run_id` — an `automation_runs` id —
+    // rather than a mirrored-workflow name. Land it on the automation's run row and stop; the
+    // workflow-mirror path below keys off `workflow/name = "WFS <uuid>"` and must never guess.
+    if body.get("run_id").is_some() {
+        return crate::handlers::automation_handler::land_automation_outcome(&state, &body).await;
+    }
+
     let n8n_workflow_id = body
         .pointer("/workflow/id")
         .and_then(|v| v.as_str())

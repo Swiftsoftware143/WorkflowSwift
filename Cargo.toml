@@ -21,6 +21,11 @@ serde_json = "1"
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+# Operator-agent automation cards (kanban t_1a57e128): `cron` parses each automation's
+# `trigger_config.cron` and `chrono-tz` computes the next run in the tenant's timezone
+# (`trigger_config.timezone`), e.g. America/New_York. Both are already in the cargo cache.
+cron = "0.12"
+chrono-tz = "0.10"
 jsonwebtoken = "9"
 argon2 = "0.5"
 rand = "0.8"
