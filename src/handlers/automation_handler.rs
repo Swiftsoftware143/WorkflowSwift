@@ -133,12 +133,71 @@ fn compute_next_run(cfg: &Option<serde_json::Value>) -> Option<String> {
         .and_then(|v| v.as_str())
         .unwrap_or("America/New_York");
     let tz: chrono_tz::Tz = tz_name.parse().ok()?;
-    // The `cron` crate parses a SECONDS-leading 6/7-field expression (sec min hour dom mon dow
-    // [year]); the stored cron is the standard 5-field form (min hour dom mon dow, matching n8n's
-    // scheduler), so prepend the seconds field before parsing.
-    let schedule = cron::Schedule::from_str(&format!("0 {cron_expr}")).ok()?;
+    // Two normalisations before the `cron` crate can parse the stored expression:
+    //   * the crate parses a SECONDS-leading 6/7-field form (sec min hour dom mon dow [year]); the
+    //     stored cron is the standard 5-field form, so prepend the seconds.
+    //   * the crate numbers days-of-week 1=Sunday..7=Saturday, while the stored (n8n-standard) form
+    //     is 0/7=Sunday, 1=Monday..6=Saturday, so shift the day-of-week field.
+    let schedule = cron::Schedule::from_str(&crate_cron_expr(cron_expr)).ok()?;
     let next = schedule.upcoming(tz).next()?;
     Some(next.to_rfc3339())
+}
+
+/// Convert a standard 5-field cron (min hour dom mon dow, 0/7=Sunday) into the form the `cron`
+/// crate parses: a seconds-leading 6-field expression with days-of-week 1=Sunday..7=Saturday.
+fn crate_cron_expr(cron_expr: &str) -> String {
+    let parts: Vec<&str> = cron_expr.split_whitespace().collect();
+    if parts.len() < 5 {
+        return format!("0 {cron_expr}");
+    }
+    let dow = shift_dow_field(parts[4]);
+    let mut out = String::from("0 ");
+    for (i, f) in parts.iter().enumerate() {
+        if i == 4 {
+            out.push_str(&dow);
+        } else {
+            out.push_str(f);
+        }
+        if i < 4 {
+            out.push(' ');
+        }
+    }
+    out
+}
+
+/// Shift one day-of-week field from the n8n-standard convention (0/7=Sunday, 1=Monday..6=Saturday)
+/// to the `cron` crate's (1=Sunday, 2=Monday..7=Saturday): each number `n` becomes `n % 7 + 1`.
+/// Handles `*`, single numbers, ranges and comma lists; a step (`/n`) is carried through unchanged.
+fn shift_dow_field(field: &str) -> String {
+    field
+        .split(',')
+        .map(|part| {
+            let part = part.trim();
+            if part == "*" {
+                return "*".to_string();
+            }
+            let (base, step) = match part.split_once('/') {
+                Some((b, s)) => (b, Some(s)),
+                None => (part, None),
+            };
+            let shifted = match base.split_once('-') {
+                Some((a, b)) => {
+                    let a = a.parse::<u32>().map(|n| n % 7 + 1).unwrap_or(1);
+                    let b = b.parse::<u32>().map(|n| n % 7 + 1).unwrap_or(7);
+                    format!("{a}-{b}")
+                }
+                None => base
+                    .parse::<u32>()
+                    .map(|n| (n % 7 + 1).to_string())
+                    .unwrap_or_else(|_| base.to_string()),
+            };
+            match step {
+                Some(s) => format!("{shifted}/{s}"),
+                None => shifted,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 pub async fn create_automation(
@@ -526,4 +585,55 @@ fn n8n_reason(body: &serde_json::Value) -> String {
         }
     }
     body.to_string().chars().take(300).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Datelike;
+    use serde_json::json;
+
+    #[test]
+    fn dow_shift_maps_standard_to_crate_convention() {
+        assert_eq!(shift_dow_field("*"), "*");
+        assert_eq!(shift_dow_field("1"), "2"); // Monday
+        assert_eq!(shift_dow_field("1-5"), "2-6"); // Mon-Fri
+        assert_eq!(shift_dow_field("2,4"), "3,5"); // Tue,Thu
+        assert_eq!(shift_dow_field("0"), "1"); // Sunday
+        assert_eq!(shift_dow_field("6"), "7"); // Saturday
+        assert_eq!(shift_dow_field("7"), "1"); // Sunday alias
+    }
+
+    #[test]
+    fn crate_cron_expr_prepends_seconds_and_shifts_dow() {
+        assert_eq!(crate_cron_expr("30 7 * * 1-5"), "0 30 7 * * 2-6");
+        assert_eq!(crate_cron_expr("0 9 * * 1"), "0 0 9 * * 2");
+        assert_eq!(crate_cron_expr("0 10 * * 2,4"), "0 0 10 * * 3,5");
+    }
+
+    #[test]
+    fn next_run_lands_on_the_right_weekday() {
+        let cfg = |cron: &str| Some(json!({ "cron": cron, "timezone": "America/New_York" }));
+        let dow_of = |rfc: &str| chrono::DateTime::parse_from_rfc3339(rfc).unwrap().weekday();
+
+        // "0 9 * * 1" = Mondays
+        let mon = compute_next_run(&cfg("0 9 * * 1")).expect("next Monday");
+        assert_eq!(dow_of(&mon), chrono::Weekday::Mon);
+        // "0 10 * * 2,4" = Tue/Thu
+        let tue_thu = compute_next_run(&cfg("0 10 * * 2,4")).expect("next Tue/Thu");
+        assert!(matches!(
+            dow_of(&tue_thu),
+            chrono::Weekday::Tue | chrono::Weekday::Thu
+        ));
+        // "30 7 * * 1-5" = weekdays
+        let wd = compute_next_run(&cfg("30 7 * * 1-5")).expect("next weekday");
+        assert!(matches!(
+            dow_of(&wd),
+            chrono::Weekday::Mon
+                | chrono::Weekday::Tue
+                | chrono::Weekday::Wed
+                | chrono::Weekday::Thu
+                | chrono::Weekday::Fri
+        ));
+    }
 }
