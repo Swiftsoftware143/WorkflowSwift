@@ -133,7 +133,10 @@ fn compute_next_run(cfg: &Option<serde_json::Value>) -> Option<String> {
         .and_then(|v| v.as_str())
         .unwrap_or("America/New_York");
     let tz: chrono_tz::Tz = tz_name.parse().ok()?;
-    let schedule = cron::Schedule::from_str(cron_expr).ok()?;
+    // The `cron` crate parses a SECONDS-leading 6/7-field expression (sec min hour dom mon dow
+    // [year]); the stored cron is the standard 5-field form (min hour dom mon dow, matching n8n's
+    // scheduler), so prepend the seconds field before parsing.
+    let schedule = cron::Schedule::from_str(&format!("0 {cron_expr}")).ok()?;
     let next = schedule.upcoming(tz).next()?;
     Some(next.to_rfc3339())
 }
