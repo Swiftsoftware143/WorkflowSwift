@@ -10,9 +10,12 @@
 //!     Idempotency-Key: <uuid — the flagship's event id>
 //!
 //! Attribution lives on the ACCOUNT (`accounts.referred_by_affiliate_id`, write-once), never a
-//! user row: one email = one account, and an account has several users. This is deliberately a
-//! DIFFERENT receiver from `provision_free_account` (the tag door): that one is a shared-key
-//! receiver with no attribution, this one is HMAC-signed and carries the affiliate id.
+//! user row: one email = one account, and an account has several users. First touch wins and
+//! attribution is written AT CREATION only — an account that already exists (attributed or not)
+//! has had its first touch, so a later provisioning call attaches NOTHING (David 2026-12-14: one
+//! person, one record, one affiliate per software). This is deliberately a DIFFERENT receiver from
+//! `provision_free_account` (the tag door): that one is a shared-key receiver with no attribution,
+//! this one is HMAC-signed and carries the affiliate id.
 
 use axum::{
     body::Bytes,
@@ -270,45 +273,36 @@ pub async fn provision(
     .fetch_optional(&state.db)
     .await?;
 
-    // 7a. Existing account — attach (write-once) or leave it (§4).
+    // 7a. Existing account — FIRST TOUCH WINS, and an account that already exists has had its
+    // first touch. A provisioning call arriving later attaches NOTHING: otherwise every affiliate
+    // could re-claim the whole customer list on day one (the dated decision superseding the older
+    // draft's "existing account, no attribution → attach it"). Attribution is written at CREATION
+    // only, and a second affiliate never overwrites the first (David 2026-12-14: one person, one
+    // record, one affiliate per software).
     if let Some((_user_id, account_id)) = existing {
-        let already: Option<Uuid> = sqlx::query_scalar::<_, Option<Uuid>>(
+        let current: Option<Uuid> = sqlx::query_scalar::<_, Option<Uuid>>(
             "SELECT referred_by_affiliate_id FROM accounts WHERE id = $1",
         )
         .bind(account_id)
         .fetch_optional(&state.db)
         .await?
         .flatten();
-        if already.is_some() {
-            // First touch wins, never overwrite — a second affiliate changes nothing (proof #4).
-            return Ok(answer(
-                StatusCode::OK,
-                json!({
-                    "status": "already_attributed",
-                    "account_id": account_id.to_string(),
-                    "created": false,
-                }),
-            ));
-        }
-        let attached = sqlx::query(
-            "UPDATE accounts SET referred_by_affiliate_id = $1, referred_at = NOW() \
-             WHERE id = $2 AND referred_by_affiliate_id IS NULL",
-        )
-        .bind(affiliate_id)
-        .bind(account_id)
-        .execute(&state.db)
-        .await?;
+        let status = if current.is_some() {
+            "already_attributed"
+        } else {
+            "already_exists"
+        };
         tracing::info!(
-            account = %account_id,
-            email = %email,
-            affiliate = %affiliate_id,
-            rows = attached.rows_affected(),
-            "affiliate provisioning: attached attribution to an existing account"
+            event = "affiliate_provision_existing",
+            %event_id,
+            status,
+            %account_id,
+            "address already has an account; no attribution written"
         );
         return Ok(answer(
             StatusCode::OK,
             json!({
-                "status": "attributed",
+                "status": status,
                 "account_id": account_id.to_string(),
                 "created": false,
             }),
