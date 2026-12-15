@@ -482,6 +482,7 @@ pub(crate) async fn notify_funnelswift_upgrade(
     plan_name: &str,
     plan_price: f64,
     event_id: &str,
+    affiliate_id: Option<Uuid>,
 ) {
     if email.is_empty() || config.funnelswift_url.is_empty() {
         return;
@@ -491,9 +492,14 @@ pub(crate) async fn notify_funnelswift_upgrade(
         config.funnelswift_url.trim_end_matches('/')
     );
     let key = config.internal_sync_key.clone();
+    // INLINE ATTRIBUTION (CEO ruling 2026-12-15, bus 6065/6066): the money event carries the
+    // affiliate id INSIDE the payload — the account's first-touch affiliate, the one affiliate per
+    // software (David 2026-12-14). An organic account ships `affiliate_id: null`; the key is never
+    // omitted (contract §"The money event").
     let payload = serde_json::json!({
         "source_app": "workflowswift",
         "email": email,
+        "affiliate_id": affiliate_id.map(|u| u.to_string()),
         "plan_name": plan_name,
         "plan_price": plan_price,
         "event_id": event_id,
@@ -544,12 +550,22 @@ pub(crate) async fn attribute_plan_upgrade(
     let Some(email) = email else {
         return;
     };
+    // The inline affiliate id is the ACCOUNT's first-touch affiliate (write-once, the one affiliate
+    // per software — David 2026-12-14). An organic account has none, so `None` rides inline as null.
+    let referred_by: Option<Uuid> =
+        sqlx::query_scalar("SELECT referred_by_affiliate_id FROM accounts WHERE id = $1")
+            .bind(aid)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten();
     notify_funnelswift_upgrade(
         &state.config,
         &email,
         &plan_name,
         plan_price,
         &event_id.to_string(),
+        referred_by,
     )
     .await;
 }
