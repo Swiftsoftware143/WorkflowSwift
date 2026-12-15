@@ -38,6 +38,7 @@ pub mod integration_center_handler;
 pub mod integration_dispatch_handler;
 pub mod internal_handler;
 pub mod leads_handler;
+pub mod legal_library;
 pub mod n8n_proxy_handler;
 pub mod notify_handler;
 pub mod onboarding_handler;

@@ -1683,6 +1683,149 @@ pub fn registry(pool: PgPool) -> Registry {
         },
     );
 
+    // ── Legal Library (fleet standard 2026-12-15) ──────────────────────────────────────────────
+    // One resolver (surface → item override → account default → sample), so the door and the
+    // console read the SAME resolved text.
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_list_legal_documents",
+            "List this account's Legal Library — every doc kind (campaign_rules, privacy_policy, gdpr, \
+             cookie_consent, affiliate_disclosure) resolved to its title, body and acknowledgement line, \
+             with the source of each (account_default or sample). Read-only; another account's library \
+             is never returned.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(list_schema(json!({}))),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let _ = ctx.limit(args.get("limit"), 25, 100);
+                let aid = scope_id(&ctx)?;
+                let mut items = Vec::new();
+                for doc_key in crate::handlers::legal_library::DOC_KEYS {
+                    let r = crate::handlers::legal_library::resolve(&pool, aid, doc_key, None)
+                        .await
+                        .map_err(|e| ToolError::Internal(format!("list_legal_documents: {e}")))?;
+                    items.push(json!({
+                        "doc_key": r.doc_key,
+                        "slug": crate::handlers::legal_library::doc_key_to_slug(doc_key),
+                        "title": r.title,
+                        "body": r.body,
+                        "ack_line": r.ack_line,
+                        "source": r.source,
+                    }));
+                }
+                Ok(json!({ "count": items.len(), "items": items }))
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::read(
+            "workflowswift_get_legal_document",
+            "Resolve ONE legal document of this account by doc_key (campaign_rules, privacy_policy, gdpr, \
+             cookie_consent, affiliate_disclosure), honouring an optional `override` body. Returns \
+             { doc_key, slug, title, body, ack_line, source, overridden }. The resolved text is the \
+             SAME one the console pop-up and the email footer carry. Read-only.",
+        )
+        .min_role(Role::ReadOnly)
+        .schema(json!({
+            "type": "object",
+            "properties": {
+                "doc_key": { "type": "string", "description": "One of campaign_rules, privacy_policy, gdpr, cookie_consent, affiliate_disclosure." },
+                "override": { "type": "string", "description": "Optional per-item override body to resolve instead of the account default." }
+            },
+            "required": ["doc_key"],
+            "additionalProperties": false
+        })),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let doc_key = req_str(&args, "doc_key")?;
+                let aid = scope_id(&ctx)?;
+                let r = crate::handlers::legal_library::resolve(
+                    &pool,
+                    aid,
+                    &doc_key,
+                    opt_str(&args, "override").as_deref(),
+                )
+                .await
+                .map_err(|e| ToolError::Internal(format!("get_legal_document: {e}")))?;
+                Ok(json!({
+                    "doc_key": r.doc_key,
+                    "slug": crate::handlers::legal_library::doc_key_to_slug(&doc_key),
+                    "title": r.title,
+                    "body": r.body,
+                    "ack_line": r.ack_line,
+                    "source": r.source,
+                    "overridden": r.overridden,
+                }))
+            })
+        },
+    );
+
+    let p = pool.clone();
+    reg = reg.with_fn(
+        ToolSpec::write(
+            "workflowswift_set_legal_document",
+            "Create or update ONE legal document in this account's Legal Library (campaign_rules, \
+             privacy_policy, gdpr, cookie_consent, affiliate_disclosure). Editing the default updates \
+             every workflow and every email footer that still points at it, with no redeploy. Returns \
+             { doc_key, title, body, ack_line, version }. Only this account's own library is written.",
+        )
+        .min_role(Role::Workspace)
+        .schema(write_schema(
+            json!({
+                "doc_key": prop("string", "One of campaign_rules, privacy_policy, gdpr, cookie_consent, affiliate_disclosure."),
+                "title": prop("string", "The document title."),
+                "body": prop("string", "The document body text."),
+                "ack_line": prop("string", "Optional acknowledgement line (the sentence beside a checkbox / in the email footer)."),
+            }),
+            &["doc_key", "title", "body"],
+        )),
+        move |ctx, args| {
+            let pool = p.clone();
+            Box::pin(async move {
+                let doc_key = req_str(&args, "doc_key")?;
+                if !crate::handlers::legal_library::DOC_KEYS.contains(&doc_key.as_str()) {
+                    return Err(ToolError::Invalid(format!(
+                        "unknown doc_key '{doc_key}'; expected one of {}",
+                        crate::handlers::legal_library::DOC_KEYS.join(", ")
+                    )));
+                }
+                let aid = scope_id(&ctx)?;
+                let title = req_str(&args, "title")?;
+                let body = req_str(&args, "body")?;
+                let ack_line = opt_str(&args, "ack_line");
+                let version: i32 = sqlx::query_scalar(
+                    "insert into legal_documents (tenant_id, doc_key, title, body, ack_line, version) \
+                     values ($1, $2, $3, $4, $5, 1) \
+                     on conflict (tenant_id, doc_key) do update \
+                       set title = excluded.title, body = excluded.body, ack_line = excluded.ack_line, \
+                           version = legal_documents.version + 1, updated_at = now() \
+                     returning version",
+                )
+                .bind(aid)
+                .bind(&doc_key)
+                .bind(&title)
+                .bind(&body)
+                .bind(&ack_line)
+                .fetch_one(&pool)
+                .await
+                .map_err(|e| ToolError::Internal(format!("set_legal_document: {e}")))?;
+                Ok(json!({
+                    "doc_key": doc_key,
+                    "title": title,
+                    "body": body,
+                    "ack_line": ack_line,
+                    "version": version,
+                }))
+            })
+        },
+    );
+
     reg
 }
 
@@ -1765,6 +1908,7 @@ mod tests {
             "workflowswift_list_clients",
             "workflowswift_list_dashboards",
             "workflowswift_list_integrations",
+            "workflowswift_list_legal_documents",
             "workflowswift_list_my_templates",
             "workflowswift_list_research_items",
             "workflowswift_list_runs",
@@ -1772,6 +1916,7 @@ mod tests {
             "workflowswift_list_template_library",
             "workflowswift_list_triggers",
             "workflowswift_list_workflows",
+            "workflowswift_get_legal_document",
         ];
         let writes: Vec<&str> = vec![
             "workflowswift_archive_client",
@@ -1786,6 +1931,7 @@ mod tests {
             "workflowswift_create_workflow",
             "workflowswift_collect_now",
             "workflowswift_reset_my_template",
+            "workflowswift_set_legal_document",
             "workflowswift_update_client",
             "workflowswift_update_dashboard",
             "workflowswift_update_my_template",

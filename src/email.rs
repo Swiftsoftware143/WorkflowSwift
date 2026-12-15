@@ -407,12 +407,29 @@ async fn send_email_inner(
 
             // The opt-out footer rides on the rendered body for the stoppable classes only. Appended
             // here (not in each template) so every stored template gets the same way out.
+            //
+            // The LEGAL footer (campaign_rules acknowledgement line + privacy-policy link) rides on
+            // EVERY message. It is resolved at SEND time from the account's Legal Library, so editing
+            // the Library changes the next message with no redeploy (fleet standard 2026-12-15).
+            let mut legal_text = String::new();
+            let mut legal_html = String::new();
+            if let Some(aid) = aid {
+                if let Some((lt, lh)) =
+                    crate::handlers::legal_library::resolve_legal_footer(&state.db, aid).await
+                {
+                    legal_text = lt;
+                    legal_html = lh;
+                }
+            }
             let (text_body, html_body) = match &opt_out {
                 Some((text_footer, html_footer)) => (
-                    format!("{text_body}{text_footer}"),
-                    format!("{html_body}{html_footer}"),
+                    format!("{text_body}{text_footer}{legal_text}"),
+                    format!("{html_body}{html_footer}{legal_html}"),
                 ),
-                None => (text_body, html_body),
+                None => (
+                    format!("{text_body}{legal_text}"),
+                    format!("{html_body}{legal_html}"),
+                ),
             };
 
             if use_html && !html_body.is_empty() {

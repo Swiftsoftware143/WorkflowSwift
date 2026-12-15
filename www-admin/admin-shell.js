@@ -464,7 +464,7 @@ const USER_MENU=[
     ['dashboard','Overview'],['workflows','Instances'],['support','Tickets'],
   ]},
   {section:'Workspace & Brand',items:[
-    ['workflows','All Workflows'],['workflows','Templates'],['workflows','Renditions'],
+    ['workflows','All Workflows'],['workflows','Renditions'],
     ['automation','Automations'],['automation','Agents'],['automation','Workspaces'],
     ['crm','Leads'],['tags','Tags'],['tags','Tag Groups'],
     ['dashboard','Brand Monitor'],['dashboard','Competitor Watch'],['dashboard','Prospecting'],
@@ -496,6 +496,13 @@ const ADMIN_MENU=[
   {pillar:'System & Support',items:[
     ['admin','Feature Definitions'],['admin','Site Config'],['integrations','Bridge'],
   ]},
+];
+
+// LIBRARY — a TOP-LEVEL section (David fleet rule 2026-12-15), not a pillar and not a workspace
+// list item. Tabs are per-app; WorkflowSwift's are Legal (the shared fleet tab) + Templates (this
+// app's own library material). Rendered in BOTH modes, below the mode switcher, above the menus.
+const LIBRARY_MENU=[
+  ['library','Legal'],['library','Templates'],
 ];
 
 function sidebar(){
@@ -554,6 +561,14 @@ function sidebar(){
   // The workspace switcher is a WORKSPACE concern — it belongs to My Workspace, not the platform
   // Admin pillars. Filled asynchronously by wsPaintSwitcher().
   if(!IMPERSONATION&&mode==='workspace') nav.appendChild(h('div',{id:'ws-switch-box',className:'mx-3 mb-3','data-workspace-switcher':'1'}));
+  // ── LIBRARY (top-level section, both modes) ────────────────────────────────────────────────
+  // Legal is the shared fleet tab; Templates is this app's own library material. The section is
+  // NOT a pillar and NOT a mode: it sits above the mode-specific menu so it is reachable from both.
+  nav.appendChild(h('div',{className:'section-title'},'Library'));
+  LIBRARY_MENU.forEach(([tid,label])=>{
+    const sid=subSlug(label);
+    nav.appendChild(h('button',{className:'nav-item'+(app.tab===tid&&app.sub===sid?' active':''),onclick:()=>{app.tab=tid;app.sub=sid;renderApp()}},label));
+  });
   if(mode==='workspace'){
     // USER MENU — a FLAT list in three labelled sections, no accordion.
     USER_MENU.forEach(sec=>{
@@ -738,6 +753,11 @@ function content(){
     else if(s==='onboarding')renderOnboarding(c);
     else if(s==='site-config')renderSiteConfig(c);
     else if(s==='feedback')renderFeedback(c);
+  }else if(t==='library'){
+    // LIBRARY — top-level section (David fleet rule 2026-12-15). Legal is the shared fleet tab;
+    // Templates is this app's own library material (the account's editable template library).
+    if(s==='legal')renderLegalLibrary(c);
+    else if(s==='templates')renderTemplates(c);
   }
   return c;
 }

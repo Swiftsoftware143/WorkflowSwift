@@ -177,6 +177,11 @@ pub const PUBLIC_ROUTES: &[&str] = &[
     // (`/api/v1/settings/branding` and `/api/v1/settings/branding/logo`) are NOT here and must
     // never be.
     "/api/v1/branding/logo/{account_id}",
+    // --- the ONE shared legal page per doc kind (fleet standard 2026-12-15) ----------------------
+    // Public by design: the text is published legal text, and a mail footer links here with no
+    // session. Narrow by design — reads one account's one doc (`?account_id=<uuid>`), returns only
+    // the resolved title/body, never another account's text, never a list.
+    "/api/v1/legal/{slug}",
     // --- bridge liveness ping ------------------------------------------------------------------
     // Returns the constant `{"status":"bridge-ok"}` and reads nothing. The two bridge LISTINGS that
     // used to sit beside it are NOT here: they return host filesystem contents and every caller
@@ -754,7 +759,10 @@ mod tests {
         // Pin RE-MEASURED 2026-12-12: PUBLIC_ROUTES holds 29 — the affiliate provisioning receiver
         // (`/api/v1/internal/provision`, HMAC-signed, contract 2026-12-11) and the affiliate claim
         // arm (`/api/v1/auth/set-password`) joined the deliberate anonymous list, 29 + 10 = 39.
-        assert_eq!(super::PUBLIC_ROUTES.len(), 29, "PUBLIC_ROUTES size");
+        // Pin RE-MEASURED 2026-12-15: PUBLIC_ROUTES holds 30 — the per-account shared legal page
+        // (`/api/v1/legal/{slug}`, fleet standard 2026-12-15) joined the deliberate anonymous list,
+        // 30 + 10 = 40.
+        assert_eq!(super::PUBLIC_ROUTES.len(), 30, "PUBLIC_ROUTES size");
         assert_eq!(super::INTERNAL_ROUTES.len(), 10, "INTERNAL_ROUTES size");
         // The 22 deliberate anonymous placements the census found, minus the 2 moved to the
         // protected router, plus `/api/v1/auth/avatar/{user_id}` (the account-picture READ, card
@@ -765,7 +773,7 @@ mod tests {
         // session), plus the two public support-desk routes above.
         assert_eq!(
             super::PUBLIC_ROUTES.len() + super::INTERNAL_ROUTES.len(),
-            39
+            40
         );
     }
 

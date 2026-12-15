@@ -127,9 +127,16 @@ pub async fn create_workflow(
         .trigger_type
         .clone()
         .unwrap_or_else(|| "manual".to_string());
+    // An empty override means "inherit the account default" — store NULL, never an empty string.
+    let campaign_rules_override = req
+        .campaign_rules_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
     let workflow = sqlx::query_as::<_, Workflow>(
-        r#"INSERT INTO workflows (id, tenant_id, name, description, category, lifecycle_summary, tags, surface_id, trigger_type, trigger_config)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        r#"INSERT INTO workflows (id, tenant_id, name, description, category, lifecycle_summary, tags, surface_id, trigger_type, trigger_config, campaign_rules_override)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING *"#,
     )
     .bind(Uuid::new_v4())
@@ -142,6 +149,7 @@ pub async fn create_workflow(
     .bind(req.surface_id)
     .bind(&trigger_type)
     .bind(&req.trigger_config)
+    .bind(campaign_rules_override)
     .fetch_one(&state.db)
     .await?;
 
@@ -215,6 +223,15 @@ pub async fn update_workflow(
     );
     let trigger_config = req.trigger_config.or(existing.trigger_config);
 
+    // Absent = keep the stored override; an empty string = revert to inherit (store NULL).
+    let campaign_rules_override = req
+        .campaign_rules_override
+        .or(existing.campaign_rules_override)
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+
     // Same boundary on the edit path: an update could otherwise write a value the column
     // cannot hold and answer the same opaque 500.
     check_len(&name, MAX_WORKFLOW_NAME, "name")?;
@@ -224,8 +241,8 @@ pub async fn update_workflow(
     check_len(&trigger_type, MAX_TRIGGER_TYPE, "trigger_type")?;
 
     let workflow = sqlx::query_as::<_, Workflow>(
-        r#"UPDATE workflows SET name=$1, description=$2, category=$3, lifecycle_summary=$4, tags=$5, trigger_type=$6, trigger_config=$7, surface_id=$8, updated_at=NOW()
-           WHERE id=$9 RETURNING *"#,
+        r#"UPDATE workflows SET name=$1, description=$2, category=$3, lifecycle_summary=$4, tags=$5, trigger_type=$6, trigger_config=$7, surface_id=$8, campaign_rules_override=$9, updated_at=NOW()
+           WHERE id=$10 RETURNING *"#,
     )
     .bind(&name)
     .bind(&description)
@@ -235,6 +252,7 @@ pub async fn update_workflow(
     .bind(&trigger_type)
     .bind(&trigger_config)
     .bind(surface_id)
+    .bind(campaign_rules_override)
     .bind(id)
     .fetch_one(&state.db)
     .await?;

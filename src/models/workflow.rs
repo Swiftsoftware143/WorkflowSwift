@@ -17,6 +17,10 @@ pub struct Workflow {
     pub surface_id: Option<Uuid>,
     pub trigger_type: Option<String>,
     pub trigger_config: Option<serde_json::Value>,
+    /// Per-campaign override of the account's `campaign_rules` legal default (fleet standard
+    /// 2026-12-15). `None` = inherit the account default; `Some` = this campaign carries its own
+    /// text. The resolved value is `legal_library::resolve(.., this)` — never a copy of the default.
+    pub campaign_rules_override: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -43,6 +47,7 @@ pub struct CreateWorkflowRequest {
     pub surface_id: Option<Uuid>,
     pub trigger_type: Option<String>,
     pub trigger_config: Option<serde_json::Value>,
+    pub campaign_rules_override: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +62,7 @@ pub struct UpdateWorkflowRequest {
     pub surface_id: Option<Uuid>,
     pub trigger_type: Option<String>,
     pub trigger_config: Option<serde_json::Value>,
+    pub campaign_rules_override: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

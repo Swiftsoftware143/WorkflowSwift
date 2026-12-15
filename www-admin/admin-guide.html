@@ -187,6 +187,7 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
     <nav class="sidebar-nav">
       <div class="section-title">Contents</div>
       <a href="#console-navigation" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🧭</span> Console navigation — My Workspace | Admin</a>
+      <a href="#library-legal" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📚</span> Library — legal text</a>
       <a href="#plan-limits-settable-and-enforced" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Plan limits — settable AND enforced</a>
       <a href="#feature-definitions" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Feature definitions</a>
       <a href="#accounts-and-tenants" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Accounts and tenants</a>
@@ -226,6 +227,9 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
       between the two. A super admin sees both; a tenant user never sees the toggle, and every Admin route
       still refuses their session with <code>403</code> at the server — the toggle is a convenience, never the guard.
       Clicking any item scrolls the page to the top, and no item appears twice.</p>
+      <p><strong>Library</strong> is a top-level section of its own (not a mode and not a pillar), reachable from
+      both modes. Its tabs are per-app; WorkflowSwift's are <strong>Legal</strong> (the shared fleet tab) and
+      <strong>Templates</strong> (this app's own library material) — see <a href="#library-legal">Library — legal text</a>.</p>
       <p><strong>My Workspace</strong> is the flat, three-section list every signed-in user gets (no accordion):</p>
       <ol>
         <li><strong>Overview (daily)</strong> — Dashboard overview, Instances (recent runs) and Support tickets.</li>
@@ -252,6 +256,29 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
       described in the user guide; it is data-backed — the rows in <code>available_providers</code> flagged
       <code>show_in_integration_center</code> are exactly the integrations that surface there, so a connector is
       added with a row, never a code change.</p>
+      <h2 id="library-legal">📚 Library — legal text</h2>
+      <p><strong>Library → Legal</strong> is the per-account Legal Library (David fleet standard 2026-12-15). Each
+      account stores its campaign rules, privacy policy, GDPR text, cookie-consent text and affiliate disclosure
+      <strong>once</strong> — never copied into a campaign or email.</p>
+      <ul>
+      <li><strong>One resolver, read at runtime.</strong> Every workflow and every email footer resolves its legal
+        text at send time: <em>surface → item override → account default → pre-populated sample</em>. Edit the default
+        once and every surface still pointing at it changes at once, with no redeploy.</li>
+      <li><strong>Per-item override.</strong> A single workflow can carry its own <code>campaign_rules_override</code>
+        (NULL = inherit). Editing the default never touches an override, and editing an override never reaches the
+        default.</li>
+      <li><strong>Acknowledgement line.</strong> Each document carries an optional <code>ack_line</code> — the sentence
+        rendered beside a checkbox and in the footer of every email the account sends.</li>
+      <li><strong>Presentation.</strong> Admin and portfolio accounts see a plain link to the ONE shared legal page per
+        document (<code>/api/v1/legal/{slug}?account_id=…</code>); every other account opens the text in a pop-up at
+        the point of use. There are no per-campaign or per-email legal pages.</li>
+      <li><strong>Sample, never blank.</strong> Every account is pre-populated with editable sample text (migration 171
+        + an <code>AFTER INSERT</code> trigger on <code>accounts</code>), so a new account has usable legal text on day
+        one.</li>
+      <li><strong>Every door.</strong> The same screen, API (<code>GET/PUT /api/v1/legal-library</code>) and MCP tools
+        (<code>workflowswift_list_legal_documents</code>, <code>workflowswift_get_legal_document</code>,
+        <code>workflowswift_set_legal_document</code>) write the same rows.</li>
+      </ul>
       <h2 id="plan-limits-settable-and-enforced">Plan limits — settable AND enforced</h2>
 <p><strong>Payment link (optional).</strong> Each plan form in this console carries a
 Payment link box. Paste the checkout address your payment provider gives you for that price

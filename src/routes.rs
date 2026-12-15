@@ -127,6 +127,19 @@ pub fn create_router(state: AppState) -> Router {
             post(handlers::account_template_handler::install_account_template),
         );
 
+    // Per-account Legal Library (fleet standard 2026-12-15): the account's own legal text, edited
+    // once and resolved at runtime by every surface (workflow campaigns, email footers, the pop-up).
+    let legal_library_routes = Router::new()
+        .route("/", get(handlers::legal_library::list_legal_library))
+        .route(
+            "/{doc_key}",
+            put(handlers::legal_library::set_legal_document),
+        )
+        .route(
+            "/{doc_key}/resolved",
+            get(handlers::legal_library::resolved_legal),
+        );
+
     let template_routes = Router::new()
         .route(
             "/",
@@ -1163,6 +1176,7 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/notify", notify_routes)
         .nest("/templates", template_routes)
         .nest("/account-templates", account_template_routes)
+        .nest("/legal-library", legal_library_routes)
         .nest("/workflows", workflow_routes)
         .nest("/instances", instance_routes)
         .nest("/tags", tag_routes)
@@ -1564,6 +1578,13 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/branding/logo/{account_id}",
             get(handlers::branding_handler::get_logo),
+        )
+        // The ONE shared legal page per doc kind (fleet standard 2026-12-15). Public by design —
+        // the text is published legal text and a mail footer links here with no session. Narrow by
+        // design: reads one account's one doc, returns only the resolved title/body.
+        .route(
+            "/legal/{slug}",
+            get(handlers::legal_library::shared_legal_page),
         )
         .route(
             "/extension.zip",
