@@ -7,6 +7,7 @@ const NAV = [
   { id:'renditions', label:'Renditions', icon:'🎬' },
   { id:'instances', label:'Instances', icon:'▶️' },
   { id:'automations', label:'Automations', icon:'🔁' },
+  { id:'assistant', label:'Assistant', icon:'🧠' },
   { id:'leads', label:'Leads', icon:'👤' },
   { id:'clients', label:'Clients', icon:'👥' },
   { id:'dashboards', label:'Dashboards', icon:'📋' },
@@ -29,7 +30,7 @@ const NAV = [
 const VIEW_MAP = {
   dashboard: DashboardView, workflows: WorkflowsView, builder: BuilderView, templates: TemplatesView,
   renditions: RenditionsView,
-  instances: InstancesView, automations: AutomationsView, leads: LeadsView,
+  instances: InstancesView, automations: AutomationsView, assistant: AssistantView, leads: LeadsView,
   clients: ClientsView, dashboards: DashboardsView,
   prospecting: ProspectingView, 'prospecting-results': ProspectingResultsView, 'brand-monitor': BrandMonitorView,
   competitors: CompetitorsView, credits: CreditsView, tickets: TicketsView, profile: ProfileView,

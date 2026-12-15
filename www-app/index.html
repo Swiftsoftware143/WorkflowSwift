@@ -238,6 +238,7 @@ window.appGuidePages = {
   renditions:    { title: "Renditions", desc: "The generated media versions of a workflow's output \u2014 the finished files it produces.", actions: ["Open a rendition", "Check what has finished"] },
   instances:     { title: "Instances", desc: "A run's history opens with what that run spent — the AI calls it made, the tokens the provider reported (or a plain note that it reported none), and how many deterministic steps ran with no AI call at all — followed by one row per step, each tagged Free or AI call · paid. Individual runs of a workflow \u2014 one per lead going through it. This is the history of what actually ran.", actions: ["See which runs succeeded", "Open a run to see its steps", "Read “What this run spent” at the top of a run's history", "Check which steps were Free and which made a paid AI call"] },
   automations:   { title: "Automations", desc: "What starts a workflow on its own \u2014 a schedule, a new lead, or an event.", actions: ["Add an automation", "Pause one"] },
+  assistant:     { title: "Assistant", desc: "What your assistant can do. Each skill is a capability it holds — the same shipped library for every account, listed here so you can see the range before you build. If your plan does not include a feature, the assistant simply cannot do that thing for you; the skill list is the full catalogue, not your plan's allowance.", actions: ["Read the name and description of each skill your assistant holds", "Press Refresh to re-read the library"] },
   leads:         { title: "Leads", desc: "The people your workflows have captured, with where each one is in the process. The CoreSwift column shows what happened when that lead was sent to your CRM — Sent, Failed with CoreSwift's own reason beside it, or Skipped and why; a dash means no attempt was made because lead sync was off when the lead arrived.", actions: ["Search your leads", "Open a lead's history", "Read the CoreSwift column to see whether a lead reached your CRM", "Check the Integrations screen if a delivery keeps failing"] },
   prospecting:   { title: "Prospecting", desc: "Find new prospects that match who you want to reach, then start a workflow on them.", actions: ["Run a search", "Save the results"] },
   "brand-monitor": { title: "Brand Monitor", desc: "Watch where your brand is mentioned so nothing important is missed.", actions: ["Set what to watch", "Review recent mentions"] },
@@ -264,6 +265,7 @@ window.appGuidePages = {
 <script defer src="/js/templates-library.min.js?v=20261208a"></script>
 <script defer src="/js/instances.min.js?v=20261205c"></script>
 <script defer src="/js/automations.min.js?v=20261213a"></script>
+<script defer src="/js/assistant.min.js?v=20261215a"></script>
 <script defer src="/js/prospecting.min.js?v=20261205c"></script>
 <script defer src="/js/prospecting-results.min.js?v=20261205c"></script>
 <script defer src="/js/brand-monitor.min.js?v=20261205c"></script>

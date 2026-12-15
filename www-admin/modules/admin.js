@@ -1176,6 +1176,56 @@ function renderAdminPlans(c){
   };
 }
 
+// --- Feature definitions (2026-12-15) --------------------------------------------------------
+// WHY THIS SCREEN EXISTS: GET /admin/feature-definitions answers the catalogue of every feature a
+// plan can gate or grant (name, what it controls, type, unit, category, order), but the console had
+// nowhere to show it — an operator could edit a plan's limits without ever seeing the full list of
+// features available to gate, or what each one controls. This screen is that list, grouped by
+// category, read straight from the endpoint. Read-only: the per-plan values are set on Admin → Plans.
+function renderFeatureDefinitions(c){
+  c.innerHTML='<div class="card"><div class="flex items-center justify-between mb-2">'
+    +'<h2 class="text-xl font-bold">Feature definitions</h2>'
+    +'<button class="btn btn-sm btn-outline" id="fdRefresh">Refresh</button></div>'
+    +'<p class="text-xs text-gray-400 mb-4">Every feature a plan can gate or grant, grouped by category. '
+    +'This is the catalogue the plan editor draws from — the name, what it controls, its type, its unit and its order. '
+    +'It is read-only here: the per-plan values are set on <b>Admin → Plans</b>, where each plan form lists the limits and flags it grants.</p>'
+    +'<div id="fddata"><p class="text-gray-400 text-sm">Loading…</p></div></div>';
+  const box=c.querySelector('#fddata');
+  c.querySelector('#fdRefresh').onclick=()=>load();
+  const CAT={limits:'Limits',access:'Access',retention:'Retention',support:'Support'};
+  function catLabel(cat){ return CAT[cat]||(String(cat||'').charAt(0).toUpperCase()+String(cat||'').slice(1)); }
+  async function load(){
+    const r=await api('/admin/feature-definitions');
+    if(r===null){ box.innerHTML='<p class="text-sm text-red-600">Could not read the feature definitions: '+(LAST_ERR||'request failed')+'</p>'; return; }
+    const feats=(r&&r.features)||[];
+    if(!feats.length){ box.innerHTML='<p class="text-gray-400 text-sm">No feature definitions yet.</p>'; return; }
+    const groups={};
+    feats.forEach(f=>{ const cat=f.category||'general'; (groups[cat]=groups[cat]||[]).push(f); });
+    const cats=Object.keys(groups).sort();
+    let html='';
+    cats.forEach(cat=>{
+      html+='<h3 class="font-semibold text-gray-800 mt-5 mb-2">'+escHtml(catLabel(cat))+'</h3>'
+        +'<table class="table text-sm"><thead><tr>'
+        +'<th class="text-left">Feature</th><th class="text-left">What it controls</th>'
+        +'<th class="text-left">Type</th><th class="text-left">Unit</th><th class="text-right">Order</th>'
+        +'</tr></thead><tbody>';
+      groups[cat].forEach(f=>{
+        html+='<tr>'
+          +'<td><span class="font-medium">'+escHtml(f.label||f.key||'')+'</span>'
+          +'<div class="text-xs text-gray-400 font-mono">'+escHtml(f.key||'')+'</div></td>'
+          +'<td class="text-gray-600">'+escHtml(f.description||'')+'</td>'
+          +'<td>'+escHtml(f.value_type||'')+'</td>'
+          +'<td class="text-gray-500">'+escHtml(f.unit||'—')+'</td>'
+          +'<td class="text-right text-gray-500">'+escHtml(String(f.sort_order!=null?f.sort_order:''))+'</td>'
+          +'</tr>';
+      });
+      html+='</tbody></table>';
+    });
+    box.innerHTML=html+'<p class="text-xs text-gray-400 mt-4">'+feats.length+' feature(s) across '+cats.length+' categor'+(cats.length===1?'y':'ies')+'.</p>';
+  }
+  load();
+}
+
 function renderIndustrySources(c){
   c.innerHTML='<div class="card"><div class="flex items-center justify-between mb-4"><h2 class="text-xl font-bold">Industry Sources</h2><button class="btn btn-primary btn-sm" id="seedBtn">Seed defaults</button></div>'+
     '<p class="text-xs text-gray-400 mb-4">One row per data source feeding the industry dashboards. <b>Seed defaults</b> inserts the built-in sources for every active industry (POST /admin/industry-sources/seed) — it was served but unreachable from this panel before.</p>'+

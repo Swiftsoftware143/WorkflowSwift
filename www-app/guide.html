@@ -174,6 +174,7 @@
       <a href="#keys-two-different-things" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Keys: two different things</a>
       <a href="#payments-choose-your-processor" class="nav-item" onclick="closeMobile()"><span class="nav-icon">💳</span> Payments — choose your processor</a>
       <a href="#mcp" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🤖</span> MCP</a>
+      <a href="#assistant" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🧠</span> Assistant</a>
       <a href="#plans-and-limits" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Plans and limits</a>
       <a href="#your-account" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Your account and sign-in</a>
       <a href="#email-branding" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Email branding</a>
@@ -523,6 +524,22 @@
       come back &mdash; the MCP screen reads the same key, so the two can never disagree. If a client says it
       cannot reach the server, check that the key is the one this screen shows: a regenerated or revoked key
       stops working immediately, by design.</p>
+      <h2 id="assistant">🧠 Assistant — what it can do</h2>
+      <p><strong>Assistant</strong> (in the navigation, right after <strong>Automations</strong>) shows your
+      assistant's skill library: one card per skill, with its name and a plain-language description of what it
+      does. It is the same shipped library for every account and it is read-only — the screen lists what the
+      assistant can do, not anything about your account or its data, so it can never show another
+      workspace&rsquo;s rows.</p>
+      <p>The skills cover the assistant's range: running an AI prompt on your own provider key, sending a
+      notification, posting to a webhook, making one HTTP request, recording a data card, waiting a delay, and
+      branching on a condition. Reading the list before you build tells you what a workflow step can do; the
+      same catalogue is what the step builder draws from.</p>
+      <p><strong>What happens if a plan does not include a feature?</strong> The skill list is the full
+      catalogue, shown the same on every plan — it is not your plan's allowance. A capability your plan does
+      not include is simply unavailable: when a workflow asks for it, the platform refuses the step with a
+      sentence that names the plan it needs. The <strong>Plans and limits</strong> section below lists the
+      limits and on/off features a plan grants (for example API access and n8n deployment), so you can see
+      exactly what your tier opens up and what a higher tier would add.</p>
       <h2 id="plans-and-limits">Plans and limits</h2>
       <p>Plan limits — how many workflows, templates, instances, users, automations, integrations, API keys,
       clients, portfolio companies, tags and industries a workspace may hold, plus how long its history is

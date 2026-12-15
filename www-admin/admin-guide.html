@@ -187,6 +187,7 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
     <nav class="sidebar-nav">
       <div class="section-title">Contents</div>
       <a href="#plan-limits-settable-and-enforced" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Plan limits — settable AND enforced</a>
+      <a href="#feature-definitions" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Feature definitions</a>
       <a href="#accounts-and-tenants" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Accounts and tenants</a>
       <a href="#admin-settings-retention-and-outbound-providers" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Admin settings, retention and outbound providers</a>
       <a href="#workspaces-agents-and-tickets" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Workspaces, agents and tickets</a>
@@ -398,6 +399,39 @@ when it is set.</p>
       </tr>
       </tbody>
       </table>
+      <h2 id="feature-definitions">Feature definitions — the catalogue a plan draws from</h2>
+      <p><strong>Where it lives:</strong> <strong>Admin → Feature Definitions</strong> (in the sidebar, right
+      after <strong>Plans</strong>). It is a read-only list of every feature a plan can gate or grant, grouped by
+      category, so you can see the full range before you set a plan's limits. Each row names the feature,
+      what it controls, its type (a number or an on/off switch), its unit when it has one, and its display
+      order.</p>
+      <div class="table-scroll"><table>
+      <thead><tr><th>Category</th><th>Feature</th><th>What it controls</th><th>Type</th></tr></thead>
+      <tbody>
+      <tr><td rowspan="10">Limits</td><td>Max Workflows</td><td>Maximum number of active workflows</td><td>number (workflows)</td></tr>
+      <tr><td>Max Executions</td><td>Maximum monthly workflow executions</td><td>number (executions)</td></tr>
+      <tr><td>Team Seats</td><td>Maximum number of team members</td><td>number (seats)</td></tr>
+      <tr><td>Max Clients</td><td>Maximum number of clients</td><td>number (clients)</td></tr>
+      <tr><td>Max Templates</td><td>Maximum number of custom templates</td><td>number (templates)</td></tr>
+      <tr><td>Max Automations</td><td>Maximum number of scheduled automations</td><td>number (automations)</td></tr>
+      <tr><td>Max Integrations</td><td>Maximum number of third-party integrations</td><td>number (integrations)</td></tr>
+      <tr><td>Max API Keys</td><td>Maximum number of API keys</td><td>number (keys)</td></tr>
+      <tr><td>Max Portfolio Companies</td><td>Maximum number of portfolio companies</td><td>number (companies)</td></tr>
+      <tr><td>Max Industries</td><td>Maximum number of industries per account</td><td>number (industries)</td></tr>
+      <tr><td>Retention</td><td>Data Retention</td><td>How long execution data is retained</td><td>number (days)</td></tr>
+      <tr><td rowspan="2">Access</td><td>n8n Deployment</td><td>Ability to deploy workflows to n8n</td><td>on/off</td></tr>
+      <tr><td>API Access</td><td>Access to the REST API</td><td>on/off</td></tr>
+      <tr><td rowspan="3">Support</td><td>Priority Support</td><td>Priority email and chat support</td><td>on/off</td></tr>
+      <tr><td>Dedicated Support</td><td>A dedicated account manager</td><td>on/off</td></tr>
+      <tr><td>SLA Guarantee</td><td>A service-level agreement guarantee</td><td>on/off</td></tr>
+      </tbody>
+      </table></div>
+      <p><strong>The per-plan values live elsewhere.</strong> This screen shows what is <em>available</em> to
+      gate; the number or switch a specific plan grants is set on <strong>Admin → Plans</strong>, where each
+      plan form lists its limits and flags. A feature that is not in this catalogue has no gate, so nothing
+      here can be switched on for a plan that the app cannot then enforce. The three support rows are the
+      exception — they are promises honoured by our support process, not code gates, and are listed here so
+      the plan editor and the public pricing page agree on what a tier advertises.</p>
       <h2 id="accounts-and-tenants">Accounts and tenants</h2>
       
       <p>Each account carries one identifier (its slug) and its footer text, an industry, retention days
