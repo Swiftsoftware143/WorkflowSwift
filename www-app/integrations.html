@@ -3,59 +3,96 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WorkflowSwift — Integrations</title>
-<style>
-body{font-family:Inter,system-ui,sans-serif;background:#f8fafc;margin:0;color:#0f172a}
-.header{background:#fff;border-bottom:1px solid #e2e8f0;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
-.header a{color:#64748b;text-decoration:none;font-size:13px;margin-left:18px}
-.header a:hover{color:#0f172a}
-.wrap{max-width:960px;margin:24px auto;padding:0 24px}
-.card{background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:24px;margin-bottom:16px}
-.card.pinned{border:1px solid #bfdbfe;box-shadow:0 1px 3px rgba(37,99,235,.12)}
-.btn{background:#2563eb;color:#fff;padding:9px 16px;border-radius:8px;cursor:pointer;border:none;font-weight:600;font-size:14px}
-.btn:hover{background:#1d4ed8}.btn:disabled{opacity:.6;cursor:not-allowed}
-.btn.gray{background:#e2e8f0;color:#334155}.btn.gray:hover{background:#cbd5e1}
-.btn.sm{padding:6px 12px;font-size:13px}.btn.red{background:#ef4444}.btn.red:hover{background:#dc2626}
-.input,select{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:9px 12px;font-size:14px;outline:0;box-sizing:border-box}
-.input:focus,select:focus{border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
-label{font-size:12px;font-weight:600;color:#475569;display:block;margin:14px 0 4px}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:600}
-.badge.ok{background:#dcfce7;color:#166534}.badge.no{background:#f1f5f9;color:#475569}
-.badge.rec{background:#dbeafe;color:#1d4ed8;margin-left:6px}
-/* A provider this app cannot actually call yet stays VISIBLE but is labelled and inert
-   (WorkflowSwift kanban t_b7c628b1 — David's rule is label, don't hide). */
-.badge.soon{background:#fef3c7;color:#92400e}
-.card.soon{background:#fffbeb;border:1px solid #fde68a}
-.msg{padding:10px 14px;border-radius:8px;font-size:13px;margin:12px 0;display:none}
-.msg.ok{background:#dcfce7;color:#166534;display:block}.msg.err{background:#fee2e2;color:#991b1b;display:block}
-.muted{color:#64748b;font-size:13px}
-.spinner{border:2px solid #e2e8f0;border-top-color:#2563eb;border-radius:50%;width:14px;height:14px;display:inline-block;animation:spin .6s linear infinite;vertical-align:-2px}
-@keyframes spin{to{transform:rotate(360deg)}}
-.hidden{display:none !important}
-.xsell{margin-top:14px;padding:12px 14px;background:#eff6ff;border-radius:8px;font-size:13px;color:#1e40af}
-.xsell a{color:#1d4ed8;font-weight:600}
-.tbl{width:100%;font-size:13px;border-collapse:collapse}
-.tbl th{text-align:left;padding:8px;color:#64748b;font-weight:600;border-bottom:1px solid #f1f5f9}
-.tbl td{padding:8px;border-bottom:1px solid #f1f5f9}
+<title>WorkflowSwift — Integration Center</title>
+<script id="ws-theme-boot">(function(){try{var t=null;try{var m=document.cookie.match(/(?:^|;\s*)ws_theme=([^;]+)/);if(m)t=m[1];}catch(e){}if(!t){try{t=localStorage.getItem('ws_theme');}catch(e){}}if(t!=='dark'&&t!=='light'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){t='dark';}if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
+<style id="ws-theme">:root{--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--accent-soft:#eff6ff;--surface-0:#f8fafc;--surface-1:#ffffff;--surface-2:#ffffff;--surface-3:#ffffff;--shadow-1:0 1px 3px rgba(0,0,0,.08);--shadow-2:0 12px 40px rgba(0,0,0,.22)}
+html[data-theme="dark"]{--ink:#e8eaed;--muted:#9aa0a6;--line:#2d3148;--accent:#818cf8;--accent-soft:#26264a;--surface-0:#0f1117;--surface-1:#1a1d27;--surface-2:#222532;--surface-3:#2a2e3d;--shadow-1:0 0 0 1px rgba(255,255,255,.05);--shadow-2:0 0 0 1px rgba(255,255,255,.08),0 20px 60px rgba(0,0,0,.6);color-scheme:dark}
+html[data-theme="light"]{color-scheme:light}
+body{background:var(--surface-0);color:var(--ink)}
+.ws-theme-toggle{position:fixed;left:12px;bottom:12px;z-index:2147483000;display:inline-flex;align-items:center;gap:6px;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 12px;box-shadow:var(--shadow-1);cursor:pointer;font:13px/1 system-ui,-apple-system,sans-serif}
+.ws-theme-toggle:hover{background:var(--surface-3);box-shadow:var(--shadow-2)}
 </style>
 <link rel="stylesheet" href="/tw.css">
+<style>
+body{font-family:Inter,system-ui,sans-serif;margin:0}
+.header{background:var(--surface-1);border-bottom:1px solid var(--line);padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+.header a{color:var(--muted);text-decoration:none;font-size:13px;margin-left:18px}
+.header a:hover{color:var(--ink)}
+.wrap{max-width:960px;margin:24px auto;padding:0 24px}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-1);padding:20px;margin-bottom:14px}
+.hero{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.hero h1{font-size:18px;font-weight:700;margin:0}
+.hero .sub{margin:8px 0 0;font-size:13px;color:var(--muted);max-width:640px}
+.count-pill{display:inline-flex;align-items:center;gap:8px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;white-space:nowrap}
+.count-pill .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.chip{border:1px solid var(--line);background:var(--surface-1);color:var(--muted);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer}
+.chip:hover{color:var(--ink)}
+.chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.pcard{display:flex;flex-direction:column}
+.pcard .ptop{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.pcard .pname{font-size:15px;font-weight:700;margin:0;display:flex;align-items:center;gap:8px}
+.pcard .pdesc{font-size:13px;color:var(--muted);margin:8px 0 0;flex:1}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge.cat{background:var(--surface-2);border:1px solid var(--line);color:var(--muted)}
+.badge.ok{background:#dcfce7;color:#166534}.badge.no{background:var(--surface-2);color:var(--muted)}
+html[data-theme="dark"] .badge.ok{background:#12291f;color:#6ee7b7}
+.signup{display:inline-block;margin:12px 0 0;font-size:12px;color:var(--accent);text-decoration:none;font-weight:600}
+.signup:hover{text-decoration:underline}
+.actions{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--accent);color:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;border:none;font-weight:600;font-size:13px}
+.btn:hover{filter:brightness(1.08)}.btn:disabled{opacity:.6;cursor:not-allowed}
+.btn.gray{background:var(--surface-2);border:1px solid var(--line);color:var(--ink)}
+.btn.red{background:#ef4444}.btn.red:hover{filter:brightness(1.05)}
+.btn.sm{padding:5px 11px;font-size:12px}
+.muted{color:var(--muted);font-size:13px}
+.msg{padding:10px 14px;border-radius:8px;font-size:13px;margin:12px 0;display:none}
+.msg.ok{background:#dcfce7;color:#166534;display:block}.msg.err{background:#fee2e2;color:#991b1b;display:block}
+html[data-theme="dark"] .msg.ok{background:#12291f;color:#6ee7b7}html[data-theme="dark"] .msg.err{background:#2a1416;color:#f87171}
+.spinner{border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;width:14px;height:14px;display:inline-block;animation:spin .6s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none !important}
+/* modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal-box{background:var(--surface-3);border:1px solid var(--line);border-radius:12px;padding:24px;max-width:480px;width:100%;max-height:85vh;overflow-y:auto;box-shadow:var(--shadow-2)}
+.modal-box h2{font-size:16px;font-weight:700;margin:0}
+.modal-box .cat{font-size:12px;color:var(--muted);margin:4px 0 0}
+.modal-box .desc{font-size:13px;color:var(--muted);margin:10px 0 0}
+label{font-size:12px;font-weight:600;color:var(--muted);display:block;margin:14px 0 4px}
+.input,select{width:100%;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:14px;outline:0;box-sizing:border-box;background:var(--surface-2);color:var(--ink)}
+.input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+.modal-actions{margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.result{margin-top:10px;font-size:12px}
+.sync-box{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.sync-box h3{font-size:14px;font-weight:600;margin:0}
+.tbl{width:100%;font-size:13px;border-collapse:collapse}
+.tbl th{text-align:left;padding:8px;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line)}
+.tbl td{padding:8px;border-bottom:1px solid var(--line)}
+</style>
 </head>
 <body>
 <div class="header">
-  <div style="font-weight:700;font-size:15px">WorkflowSwift <span class="muted">— Integrations</span></div>
+  <div style="font-weight:700;font-size:15px">WorkflowSwift <span class="muted">— Integration Center</span></div>
   <div><a href="/">Dashboard</a><a href="/guide.html" target="_blank" rel="noopener">Guide</a><a href="#" id="logout">Sign Out</a></div>
 </div>
 <div class="wrap">
   <div id="msg" class="msg"></div>
-  <div class="card">
-    <h2 style="font-size:16px;font-weight:600;margin:0">Integration Center</h2>
-    <p class="muted" style="margin:8px 0 0">Connect the tools your workflows deliver through. Every credential is stored against
-      your own account (your key, your account) — never shared, never an admin-wide paste.</p>
+  <div class="card hero">
+    <div>
+      <h1>Integration Center</h1>
+      <p class="sub">Connect the tools your workflows actually deliver through. Every credential is stored
+        against your own account (your key, your account) — never shared, never an admin-wide paste. Only
+        the integrations this app really uses are shown here.</p>
+    </div>
+    <div class="count-pill" id="count"><span class="dot"></span><span id="count-txt">…</span></div>
   </div>
-  <div id="cards">
+  <div class="filters" id="filters"></div>
+  <div class="grid" id="cards">
     <div class="card"><span class="muted"><span class="spinner"></span> Loading integrations…</span></div>
   </div>
 </div>
+<div id="modal-root"></div>
 
 <script>
 var PINNED_KEY = 'coreswift';                        // CoreSwift is pinned first (fleet standard R2)
@@ -85,19 +122,20 @@ async function api(path, method, body){
   return d;
 }
 
-var CATALOGUE = [], KEYS = {};
+// ── catalogue state (server-held) ──
+var PROVIDERS = [], CONNECTED_COUNT = 0, TOTAL = 0, ACTIVE_CAT = 'all';
+var CAT_LABELS = {ai:'AI & LLM', email:'Email', sms:'SMS', data:'Data', crm:'CRM', automation:'Automation', payment:'Payments'};
+var FIELD_LABELS = {account_sid:'Account SID', from_email:'From email', page_id:'Page ID', model:'Model', domain:'Domain', api_key:'API key'};
 
 // The pinned CoreSwift integration's LEAD-SYNC switch (kanban t_231534ac / t_4b20c221).
-//   {enabled, list_id, tags, mapping, connected} — read from the connector's own status route,
-//   written by PUT /integrations/coreswift/sync. ABSENT or off means captures stay inside
-//   WorkflowSwift. `mapping` is the Zapier-style field mapping (David: "they should have zapier like
-//   mapping"): [{"from":"field:company_size","to":"Company Size"}, ...].
 var SYNC = {enabled:false, list_id:null, tags:[], mapping:[], connected:false};
 
-function keyFor(p){ return KEYS[String(p).toLowerCase()] || null; }
+function fieldLabel(f){
+  if (FIELD_LABELS[f]) return FIELD_LABELS[f];
+  return f.split('_').map(function(w){return w.charAt(0).toUpperCase()+w.slice(1);}).join(' ');
+}
+function catLabel(c){ return CAT_LABELS[c] || (c || 'Other'); }
 
-// The screen renders the state the SERVER holds, never a local guess: an unreadable switch shows
-// OFF, which is also what every capture door does when it cannot read it.
 async function loadSync(){
   try {
     var st = await api('/integrations/coreswift/status');
@@ -114,13 +152,10 @@ async function loadSync(){
   }
 }
 
-// The four controls David asked for: on/off, the list to deliver into, extra tags, and a Save.
-// It only appears once a CoreSwift key is on file — a switch with no key would turn every capture
-// into a silent skip.
 function syncBoxHtml(){
   var tags = (SYNC.tags || []).join(', ');
-  var h = '<div class="sync-box" style="margin-top:18px;border-top:1px solid #e2e8f0;padding-top:14px">';
-  h += '<h3 style="font-size:14px;font-weight:600;margin:0">Automatic lead sync</h3>';
+  var h = '<div class="sync-box">';
+  h += '<h3>Automatic lead sync</h3>';
   h += '<p class="muted" style="margin:6px 0 0">When this is on, every person your workflows capture is also delivered to your own CoreSwift account — on the list you pick here, and tagged with what they responded to. Off keeps every capture inside WorkflowSwift.</p>';
   h += '<label for="sync-enabled">Lead sync</label>';
   h += '<select id="sync-enabled" class="input sync-enabled">'
@@ -153,10 +188,6 @@ function wireSync(card){
   var tg = card.querySelector('.sync-tags');
   var save = card.querySelector('.sync-save');
   var res = card.querySelector('.sync-result');
-
-  // The Zapier-style mapping rows. Each row is one rule: a source (`name`/`email`/`phone`/
-  // `company`/`field:<answer key>`) and the CoreSwift field it lands in. Rendered from what the
-  // SERVER returned so a saved mapping survives the next visit.
   var mapBox = card.querySelector('.sync-map');
   var addBtn = card.querySelector('.sync-map-add');
   function mapRow(from, to){
@@ -169,17 +200,13 @@ function wireSync(card){
     f.placeholder = 'field:answer_key';
     f.value = from || '';
     var arrow = document.createElement('span');
-    arrow.textContent = '→';
-    arrow.style.opacity = '0.6';
+    arrow.textContent = '→'; arrow.style.opacity = '0.6';
     var t = document.createElement('input');
     t.className = 'input sync-to';
     t.placeholder = 'CoreSwift field';
     t.value = to || '';
     var del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'btn red sm sync-map-del';
-    del.title = 'Remove';
-    del.textContent = '✕';
+    del.type = 'button'; del.className = 'btn red sm sync-map-del'; del.title = 'Remove'; del.textContent = '✕';
     del.onclick = function(){ row.remove(); };
     row.appendChild(f); row.appendChild(arrow); row.appendChild(t); row.appendChild(del);
     mapBox.appendChild(row);
@@ -187,8 +214,6 @@ function wireSync(card){
   (SYNC.mapping || []).forEach(function(m){ mapRow(m.from, m.to); });
   if (addBtn) addBtn.onclick = function(){ mapRow('', ''); };
 
-  // The list picker offers the hub's OWN lists — a typed uuid is how people put contacts outside
-  // the queue they meant.
   api('/integrations/coreswift/lists').then(function(r){
     var lists = (r && (r.lists || r.data)) || [];
     var opts = '<option value="">No list — into the CRM only</option>';
@@ -204,16 +229,13 @@ function wireSync(card){
 
   save.onclick = async function(){
     save.disabled = true;
-    res.style.color = '#64748b'; res.textContent = 'Saving…';
+    res.style.color = 'var(--muted)'; res.textContent = 'Saving…';
     var body = {
       enabled: en.value === 'true',
       list_id: ls.value || '',
       tags: tg.value.split(',').map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; }),
       mapping: Array.prototype.map.call(box.querySelectorAll('.sync-map-row'), function(row){
-        return {
-          from: row.querySelector('.sync-from').value.trim(),
-          to: row.querySelector('.sync-to').value.trim()
-        };
+        return { from: row.querySelector('.sync-from').value.trim(), to: row.querySelector('.sync-to').value.trim() };
       }).filter(function(m){ return m.from && m.to; })
     };
     try {
@@ -225,7 +247,6 @@ function wireSync(card){
       } else {
         msg(SYNC.enabled ? 'Lead sync on' : 'Lead sync off', 'ok');
       }
-      // Re-read the server so the screen shows what was STORED, not what was typed.
       await load();
     } catch(e){
       res.style.color = '#991b1b'; res.textContent = e.message;
@@ -234,126 +255,146 @@ function wireSync(card){
   };
 }
 
-function metadataInputs(p){
-  var req = p.requires_metadata || [];
-  if (!req.length) return {html:'', fields:[]};
-  var h = '<label>Metadata (required: ' + req.map(esc).join(', ') + ')</label>';
-  req.forEach(function(f){
-    h += '<input class="input meta-field" data-field="'+esc(f)+'" placeholder="'+esc(f)+'" style="margin-bottom:6px" autocomplete="off">';
+// ── the IN-PLACE config form (David fleet rule 2026-12-15) ──
+// Connect opens a modal on this same screen: provider name, category, one-line description, labelled
+// fields for every credential the provider needs, Save/Cancel, and Test where the app supports it.
+function modalFields(p){
+  var fields = [];
+  fields.push({key:'api_key', label:(p.key==='twilio'?'Auth token':'API key'), type:'password', required:true});
+  if (p.requires_base_url) fields.push({key:'base_url', label:'Base URL', type:'text', required:true});
+  var meta = (p.requires_metadata || []).filter(function(f){ return f !== 'api_key'; });
+  meta.forEach(function(f){ fields.push({key:'meta:'+f, label:fieldLabel(f), type:'text', required:false}); });
+  return fields;
+}
+
+function openConnect(p){
+  var root = document.getElementById('modal-root');
+  var fields = modalFields(p);
+  var h = '<div class="modal-overlay" id="conn-overlay">';
+  h += '<div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="conn-title">';
+  h += '<h2 id="conn-title">Connect ' + esc(p.name) + '</h2>';
+  h += '<div class="cat">' + esc(catLabel(p.category)) + '</div>';
+  h += '<div class="desc">' + esc(p.description || '') + '</div>';
+  h += '<form id="conn-form">';
+  fields.forEach(function(f){
+    h += '<label for="f-' + esc(f.key) + '">' + esc(f.label) + (f.required ? '' : ' (optional)') + '</label>';
+    h += '<input class="input" id="f-' + esc(f.key) + '" data-key="' + esc(f.key) + '" type="' + f.type + '" autocomplete="off" placeholder="' + esc(f.label) + '">';
   });
-  return {html:h, fields:req};
+  h += '<div class="modal-actions">';
+  h += '<button type="submit" class="btn" id="conn-save">Save</button>';
+  h += '<button type="button" class="btn gray sm" id="conn-test">Test</button>';
+  h += '<button type="button" class="btn gray sm" id="conn-cancel">Cancel</button>';
+  h += '</div>';
+  h += '<div class="result" id="conn-result"></div>';
+  h += '</form></div></div>';
+  root.innerHTML = h;
+
+  var overlay = document.getElementById('conn-overlay');
+  var result = document.getElementById('conn-result');
+  function out(t, err){ result.textContent = t; result.style.color = err ? '#b91c1c' : '#166534'; }
+
+  function readBody(){
+    var body = {provider: p.key};
+    var apiKey = document.getElementById('f-api_key');
+    if (apiKey && apiKey.value.trim()) body.api_key = apiKey.value.trim();
+    var baseUrl = document.getElementById('f-base_url');
+    if (baseUrl && baseUrl.value.trim()) body.base_url = baseUrl.value.trim();
+    var m = {};
+    fields.forEach(function(f){
+      if (f.key.indexOf('meta:') !== 0) return;
+      var el = document.getElementById('f-' + f.key);
+      if (el && el.value.trim()) m[f.key.slice(5)] = el.value.trim();
+    });
+    if (Object.keys(m).length) body.metadata = m;
+    return body;
+  }
+
+  document.getElementById('conn-cancel').onclick = function(){ root.innerHTML = ''; };
+  overlay.addEventListener('click', function(e){ if (e.target === overlay) root.innerHTML = ''; });
+
+  var testBtn = document.getElementById('conn-test');
+  if (testBtn) testBtn.onclick = async function(){
+    var body = readBody();
+    // Test against the key already on file, or the one just typed (the route prefers a pasted key).
+    testBtn.disabled = true; testBtn.innerHTML = '<span class="spinner"></span>';
+    try {
+      var d = await api('/provider-keys/'+encodeURIComponent(p.key)+'/test', 'POST', body);
+      out((d && d.message) || 'Tested', !(d && d.ok));
+    } catch(e){ out(e.message, true); }
+    testBtn.disabled = false; testBtn.textContent = 'Test';
+  };
+
+  document.getElementById('conn-form').onsubmit = async function(ev){
+    ev.preventDefault();
+    var body = readBody();
+    if (!body.api_key) { out('Paste your key first', true); return; }
+    var save = document.getElementById('conn-save');
+    save.disabled = true; save.textContent = 'Saving…';
+    try {
+      await api('/provider-keys', 'POST', body);
+      root.innerHTML = '';
+      msg('Connected ' + p.name, 'ok');
+      await load();
+    } catch(e){ out(e.message, true); save.disabled = false; save.textContent = 'Save'; }
+  };
 }
 
 function cardHtml(p){
-  var k = keyFor(p.key), on = !!(k && k.is_active !== false && k.api_key);
+  var on = !!p.connected;
   var pinned = p.key === PINNED_KEY;
-  // `coming_soon` is served by /available-providers for a provider this app cannot actually
-  // call yet (WorkflowSwift kanban t_b7c628b1: api.sam.gov answers a blank 404 on every path
-  // from this box, with and without a key). The card stays VISIBLE — labelled, never hidden —
-  // and carries NO key input and NO Connect/Test control, so a tenant cannot commit a
-  // credential to something that cannot work. The API refuses the same provider too, so a
-  // hand-rolled POST cannot get round it.
-  var soon = !!p.coming_soon;
-  var meta = metadataInputs(p);
-  var h = '<div class="card' + (pinned?' pinned':'') + (soon?' soon':'') + '" data-provider="'+esc(p.key)+'">';
-  h += '<div style="display:flex;justify-content:space-between;align-items:center">';
-  h += '<h2 style="font-size:16px;font-weight:600;margin:0">'+esc(p.name)+(pinned?'<span class="badge rec">Recommended</span>':'')+'</h2>';
-  h += soon ? '<span class="badge soon">Coming Soon</span>'
-            : '<span class="badge '+(on?'ok':'no')+'">'+(on?'Connected':'Not connected')+'</span>';
+  var h = '<div class="card pcard' + (pinned?'':'') + '" data-provider="'+esc(p.key)+'">';
+  h += '<div class="ptop">';
+  h += '<h2 class="pname">' + (p.icon ? '🔌' : '') + esc(p.name) + (pinned?'<span class="badge cat" style="margin-left:4px">Recommended</span>':'') + '</h2>';
+  h += '<span class="badge '+(on?'ok':'no')+'">'+(on?'Connected':'Not connected')+'</span>';
   h += '</div>';
-  h += '<p class="muted" style="margin:8px 0 0">'+esc(p.description||'')+'</p>';
-
-  if (soon) {
-    h += '<p class="muted" style="margin:10px 0 0">Not live yet — there is nothing to connect, so no key is needed (and none can be saved here). '
-       + 'This card turns into a working integration on the day it ships.</p>';
-    if (k) {
-      // Defensive only: a key stored before this provider was labelled. Never leave an account
-      // holding a credential it cannot use with no way to remove it.
-      h += '<div style="margin-top:14px"><button class="btn red sm disc-btn">Disconnect</button></div>';
-    } else {
-      h += '<div style="margin-top:14px"><button class="btn gray sm" disabled title="Coming soon">Connect '+esc(p.name)+'</button></div>';
-    }
-  } else if (on) {
-    h += '<div style="margin-top:12px" class="muted">Key on file: <b>'+esc(k.api_key)+'</b>'
-       + (k.base_url? ' · '+esc(k.base_url) : '') + '</div>';
-    h += '<div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">'
+  h += '<div style="margin-top:6px"><span class="badge cat">' + esc(catLabel(p.category)) + '</span></div>';
+  h += '<p class="pdesc">' + esc(p.description||'') + '</p>';
+  if (p.sign_up_url) {
+    var host = (p.sign_up_url.replace(/^https?:\/\//,'').split('/')[0] || 'provider');
+    h += '<a class="signup" href="'+esc(p.sign_up_url)+'" target="_blank" rel="noopener">Sign up at ' + esc(host) + ' →</a>';
+  }
+  if (on) {
+    h += '<div class="muted" style="margin-top:12px">Key on file — stored encrypted, never shown again.</div>';
+    h += '<div class="actions">'
+       + '<button class="btn gray sm reconfigure-btn">Reconfigure</button>'
        + '<button class="btn gray sm test-btn">Test connection</button>'
-       + (pinned? '<button class="btn gray sm list-btn">Test — fetch lists</button>':'')
-       + (pinned? '<button class="btn sm push-btn">Push latest captured lead</button>':'')
+       + (pinned ? '<button class="btn gray sm list-btn">Fetch lists</button>' : '')
        + '<button class="btn red sm disc-btn">Disconnect</button></div>';
-    if (pinned) h += '<div class="lists" style="margin-top:14px"></div>';
+    if (pinned) h += '<div class="lists muted" style="margin-top:12px"></div>';
     if (pinned) h += syncBoxHtml();
   } else {
-    h += '<label>'+esc(p.name)+' API key</label><input class="input key-field" placeholder="'+esc(p.key==='coreswift'?'csk_…':'paste your key')+'" autocomplete="off">';
-    if (p.requires_base_url) h += '<label>Base URL (required)</label><input class="input url-field" placeholder="https://…" autocomplete="off">';
-    else if (pinned) h += '<label>CoreSwift URL (optional — override only if self-hosted)</label><input class="input url-field" placeholder="https://your-instance" autocomplete="off">';
-    h += meta.html;
-    if (pinned) h += '<p class="muted" style="margin-top:6px">Create this key inside your CoreSwift account → Integration Center → Lead-delivery keys.</p>';
-    h += '<div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">'
-       + '<button class="btn conn-btn">Connect '+esc(p.name)+'</button>'
-       + '<button class="btn gray sm test-btn">Test connection</button></div>';
+    h += '<div class="actions"><button class="btn connect-btn">Connect</button></div>';
   }
-
-  if (pinned) {
-    h += '<div class="xsell">One CRM for every tool you connect — every lead your workflows capture lands in CoreSwift automatically. '
-       + '<a href="'+CROSS_SELL_URL+'" target="_blank" rel="noopener">Open CoreSwift CRM →</a>'
-       + ' &nbsp;·&nbsp; Need more lead volume? <a href="'+UPSELL_URL+'" target="_blank" rel="noopener">Compare plans →</a></div>';
-  }
-  h += '<div class="result muted" style="margin-top:10px"></div>';
+  h += '<div class="result"></div>';
   h += '</div>';
   return h;
 }
 
-function render(){
-  var box = document.getElementById('cards');
-  if (!CATALOGUE.length) { box.innerHTML = '<div class="card"><span class="muted">No integrations available yet.</span></div>'; return; }
-  var pinned = CATALOGUE.filter(function(p){return p.key===PINNED_KEY;});
-  var rest = CATALOGUE.filter(function(p){return p.key!==PINNED_KEY;})
-    // Providers that are not live yet sink to the bottom: a tenant should meet the working
-    // integrations first, and the labelled-but-inert ones after them (kanban t_b7c628b1).
-    .sort(function(a,b){ return (a.coming_soon?1:0) - (b.coming_soon?1:0); });
-  box.innerHTML = pinned.concat(rest).map(cardHtml).join('');
-  box.querySelectorAll('.card[data-provider]').forEach(wire);
-}
-
-function out(card, text, isErr){
-  var el = card.querySelector('.result');
-  el.innerHTML = esc(text);
-  el.style.color = isErr ? '#991b1b' : '#166534';
-}
-
 function wire(card){
   var provider = card.getAttribute('data-provider');
-  var keyEl = card.querySelector('.key-field');
-  var urlEl = card.querySelector('.url-field');
-  var metaFields = card.querySelectorAll('.meta-field');
+  var p = null;
+  PROVIDERS.forEach(function(x){ if (x.key === provider) p = x; });
+  function out(t, err){ var el = card.querySelector('.result'); el.textContent = t; el.style.color = err ? '#b91c1c' : '#166534'; }
+
+  var c = card.querySelector('.connect-btn');
+  if (c) c.onclick = function(){ openConnect(p); };
+
+  var r = card.querySelector('.reconfigure-btn');
+  if (r) r.onclick = function(){ openConnect(p); };
 
   var t = card.querySelector('.test-btn');
   if (t) t.onclick = async function(){
-    t.disabled = true; var old = t.textContent; t.innerHTML = '<span class="spinner"></span>';
-    try { var d = await api('/provider-keys/'+encodeURIComponent(provider)+'/test', 'POST', {});
-          out(card, (d && d.message) || 'Tested', !(d && d.ok)); }
-    catch(e){ out(card, e.message, true); }
-    t.disabled = false; t.textContent = old;
-  };
-
-  var c = card.querySelector('.conn-btn');
-  if (c) c.onclick = async function(){
-    var body = {provider: provider, api_key: keyEl.value.trim()};
-    if (urlEl && urlEl.value.trim()) body.base_url = urlEl.value.trim();
-    var m = {}; metaFields.forEach(function(f){ if (f.value.trim()) m[f.getAttribute('data-field')] = f.value.trim(); });
-    if (Object.keys(m).length) body.metadata = m;
-    if (!body.api_key) { out(card, 'Paste a key first', true); return; }
-    c.disabled = true; c.innerHTML = '<span class="spinner"></span> Connecting…';
-    try { await api('/provider-keys', 'POST', body); msg('Connected ' + provider, 'ok'); await load(); }
-    catch(e){ out(card, e.message, true); c.disabled = false; c.textContent = 'Connect'; }
+    t.disabled = true; t.innerHTML = '<span class="spinner"></span>';
+    try { var d = await api('/provider-keys/'+encodeURIComponent(provider)+'/test', 'POST', {}); out((d && d.message) || 'Tested', !(d && d.ok)); }
+    catch(e){ out(e.message, true); }
+    t.disabled = false; t.textContent = 'Test connection';
   };
 
   var d = card.querySelector('.disc-btn');
   if (d) d.onclick = async function(){
     if (!confirm('Disconnect ' + provider + '? Captured leads will stop syncing to CoreSwift.')) return;
-    try { await api('/provider-keys/'+encodeURIComponent(provider), 'DELETE'); msg('Disconnected ' + provider, 'ok'); await load(); }
-    catch(e){ out(card, e.message, true); }
+    try { await api('/provider-keys/'+encodeURIComponent(provider), 'DELETE'); msg('Disconnected ' + p.name, 'ok'); await load(); }
+    catch(e){ out(e.message, true); }
   };
 
   var l = card.querySelector('.list-btn');
@@ -370,29 +411,48 @@ function wire(card){
     } catch(e){ box.innerHTML = '<p class="muted">'+esc(e.message)+'</p>'; }
   };
 
-  var p = card.querySelector('.push-btn');
-  if (p) p.onclick = async function(){
-    p.disabled = true; p.innerHTML = '<span class="spinner"></span> Pushing…';
-    try {
-      var r = await api('/integrations/coreswift/push', 'POST', {});
-      var c = (r && r.contact) || {};
-      out(card, 'Pushed ' + (c.name || c.email || 'latest captured lead') + ' to CoreSwift', false);
-    }
-    catch(e){ out(card, e.message, true); }
-    p.disabled = false; p.textContent = 'Push latest captured lead';
-  };
-
   wireSync(card);
+}
+
+function renderFilters(){
+  var cats = {};
+  PROVIDERS.forEach(function(p){ if (p.category) cats[p.category] = true; });
+  var keys = Object.keys(cats).sort();
+  var box = document.getElementById('filters');
+  var h = '<button class="chip'+(ACTIVE_CAT==='all'?' active':'')+'" data-cat="all">All</button>';
+  keys.forEach(function(c){
+    h += '<button class="chip'+(ACTIVE_CAT===c?' active':'')+'" data-cat="'+esc(c)+'">'+esc(catLabel(c))+'</button>';
+  });
+  box.innerHTML = h;
+  box.querySelectorAll('.chip').forEach(function(ch){
+    ch.onclick = function(){ ACTIVE_CAT = ch.getAttribute('data-cat'); render(); };
+  });
+}
+
+function render(){
+  document.getElementById('count-txt').textContent = CONNECTED_COUNT + ' of ' + TOTAL + ' connected';
+  renderFilters();
+  var box = document.getElementById('cards');
+  var list = PROVIDERS.filter(function(p){
+    if (ACTIVE_CAT !== 'all' && p.category !== ACTIVE_CAT) return false;
+    return true;
+  });
+  var pinned = list.filter(function(p){ return p.key === PINNED_KEY; });
+  var rest = list.filter(function(p){ return p.key !== PINNED_KEY; }).sort(function(a,b){
+    return (a.connected===b.connected) ? 0 : (a.connected ? -1 : 1);
+  });
+  var ordered = pinned.concat(rest);
+  if (!ordered.length) { box.innerHTML = '<div class="card"><span class="muted">No integrations in this category.</span></div>'; return; }
+  box.innerHTML = ordered.map(cardHtml).join('');
+  box.querySelectorAll('.card[data-provider]').forEach(wire);
 }
 
 async function load(){
   try {
-    var cat = await api('/available-providers');
-    CATALOGUE = (cat && (cat.available_providers || cat.items || cat.data)) || [];
-    var ks = await api('/provider-keys');
-    KEYS = {};
-    ((ks && (ks.provider_keys || ks.items || ks.data)) || []).forEach(function(k){ KEYS[String(k.provider).toLowerCase()] = k; });
-    // The CoreSwift lead-sync switch is part of this screen, not a hidden JSON key.
+    var d = await api('/integration-center');
+    PROVIDERS = (d && d.providers) || [];
+    CONNECTED_COUNT = (d && d.connected_count) || 0;
+    TOTAL = (d && d.total) || PROVIDERS.length;
     await loadSync();
     render();
   } catch(e){ msg(e.message, 'err'); }
@@ -406,23 +466,28 @@ document.getElementById('logout').onclick = function(){
 load();
 </script>
 <script>
-// Inline guide for THIS screen (kanban t_26a98918). The Integrations page is its own document, not a
+// Inline guide for THIS screen (kanban t_26a98918). The Integration Center is its own document, not a
 // console tab, so it carries its own map entry — a page the map does not know gets no guide at all.
 window.appGuidePages = {
   integrations: {
-    title: "Integrations",
-    desc: "The services this workspace can connect to. CoreSwift sits first: paste a lead-delivery key from your own CoreSwift account and press Connect — connecting is the switch, so from then on every person your workflows capture is also delivered to your CRM. The Automatic lead sync box then lets you choose the list, add tags and map fields, and the CoreSwift column on Leads tells you what happened to each delivery.",
+    title: "Integration Center",
+    desc: "The tools this workspace can connect its workflows to. Only the integrations WorkflowSwift actually uses are listed — no coming-soon cards, no dead Connect buttons. CoreSwift sits first: paste a lead-delivery key from your own CoreSwift account and press Connect. The Automatic lead sync box then lets you choose the list, add tags and map fields, and the CoreSwift column on Leads tells you what happened to each delivery.",
     actions: [
-      "Create a lead-delivery key in CoreSwift under Integration Center → Lead-delivery keys",
-      "Paste it on the CoreSwift card and press Connect",
+      "Press Connect on a provider and fill in its key (and any extra fields it needs) in the form that opens",
+      "Use Sign up at <provider> to create an account first if you don't have one",
+      "Create a lead-delivery key in CoreSwift under Integration Center → Lead-delivery keys, then Connect it here",
       "Pick the list to deliver into, add any extra tags, then press Save lead sync",
-      "Press + Add mapping to send a captured answer into a CoreSwift field",
-      "Check the CoreSwift column on Leads to see whether each lead reached the CRM"
+      "Press Test connection to prove the key works before you rely on it"
     ]
   }
 };
 </script>
 <script src="/inline-guide-widget.js?v=20261106a"></script>
 <script>window.inlineGuidePage && window.inlineGuidePage('integrations');</script>
+<script>function wsApplyTheme(n){var t=(n==='dark')?'dark':'light';document.documentElement.setAttribute('data-theme',t);try{localStorage.setItem('ws_theme',t);}catch(e){}try{document.cookie='ws_theme='+t+';domain=workflowswift.com;path=/;max-age=31536000;SameSite=Lax';}catch(e){}var l=document.getElementById('wsThemeLabel');if(l)l.textContent=(t==='dark')?'Day mode':'Night mode';var i=document.getElementById('wsThemeIcon');if(i)i.textContent=(t==='dark')?'☀️':'🌙';var b=document.getElementById('wsThemeToggle');if(b)b.title=(t==='dark')?'Switch to day mode':'Switch to night mode';}
+function wsToggleTheme(){wsApplyTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark');}
+function wsEnsureToggle(){if(document.getElementById('wsThemeToggle'))return;var b=document.createElement('button');b.type='button';b.id='wsThemeToggle';b.className='ws-theme-toggle';b.title='Switch day / night mode';b.setAttribute('aria-label','Switch day / night mode');b.onclick=wsToggleTheme;var i=document.createElement('span');i.id='wsThemeIcon';i.setAttribute('aria-hidden','true');i.textContent='🌙';var l=document.createElement('span');l.id='wsThemeLabel';l.textContent='Night mode';b.appendChild(i);b.appendChild(l);document.documentElement.appendChild(b);wsApplyTheme(document.documentElement.getAttribute('data-theme')||'light');}
+wsEnsureToggle();
+document.addEventListener('DOMContentLoaded',function(){try{wsEnsureToggle();}catch(e){}});</script>
 </body>
 </html>

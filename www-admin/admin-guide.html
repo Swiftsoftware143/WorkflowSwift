@@ -186,6 +186,7 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
     </div>
     <nav class="sidebar-nav">
       <div class="section-title">Contents</div>
+      <a href="#console-navigation" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🧭</span> Console navigation — My Workspace | Admin</a>
       <a href="#plan-limits-settable-and-enforced" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Plan limits — settable AND enforced</a>
       <a href="#feature-definitions" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Feature definitions</a>
       <a href="#accounts-and-tenants" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Accounts and tenants</a>
@@ -219,6 +220,38 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
       hidden button. Payment-provider settings sit apart from the rest, and reading them is treated as
       carefully as changing them: the list carries the publishable keys, the test/live mode and each
       provider's settings, but never a secret value.</p>
+      <h2 id="console-navigation">Console navigation — My Workspace | Admin</h2>
+      <p>This console splits its menu by <strong>mode</strong>, not by stacking every screen into one list.
+      At the top of the sidebar a <strong>segmented toggle — <em>My Workspace</em> | <em>Admin</em></strong> — switches
+      between the two. A super admin sees both; a tenant user never sees the toggle, and every Admin route
+      still refuses their session with <code>403</code> at the server — the toggle is a convenience, never the guard.
+      Clicking any item scrolls the page to the top, and no item appears twice.</p>
+      <p><strong>My Workspace</strong> is the flat, three-section list every signed-in user gets (no accordion):</p>
+      <ol>
+        <li><strong>Overview (daily)</strong> — Dashboard overview, Instances (recent runs) and Support tickets.</li>
+        <li><strong>Workspace &amp; Brand</strong> — Workflows, Templates, Renditions, Automations, Agents, Workspaces,
+        Leads, Tags, Brand Monitor, Competitor Watch, Prospecting, Email Branding and Team.</li>
+        <li><strong>Developer &amp; Account</strong> — API keys, Provider keys, Integration targets, Destination values,
+        CoreSwift sync, MCP, n8n proxy, Webhooks, Plans &amp; credits, Invoices and Checkout sessions.</li>
+      </ol>
+      <p><strong>Admin</strong> is an accordion of six pillars, collapsed by default with the group you are in open:</p>
+      <table>
+        <thead><tr><th>Pillar</th><th>What it holds</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Overview &amp; Ops</strong></td><td>Usage, Settings, Plan requests, Onboarding</td></tr>
+          <tr><td><strong>Campaigns &amp; Engagement</strong></td><td>Email templates, Template library, Surfaces</td></tr>
+          <tr><td><strong>Loyalty &amp; Rewards</strong></td><td>— not applicable: WorkflowSwift has no loyalty or rewards module (no route, no table).</td></tr>
+          <tr><td><strong>Audience &amp; Comms</strong></td><td>Industry sources, Feedback</td></tr>
+          <tr><td><strong>Tenants &amp; Billing</strong></td><td>Users (tenants), Accounts, Plans, Credit packs, Portfolio companies, Payments</td></tr>
+          <tr><td><strong>System &amp; Support</strong></td><td>Feature definitions, Site config, Bridge</td></tr>
+        </tbody>
+      </table>
+      <p>Your own <strong>profile</strong> (name, password, avatar) lives in the <strong>avatar menu</strong> — click your
+      avatar at the top of the sidebar — not in the navigation. The tenant-facing <strong>Integration Center</strong>
+      (the catalogue grid where a workspace connects its own provider keys) is served on the app host and is
+      described in the user guide; it is data-backed — the rows in <code>available_providers</code> flagged
+      <code>show_in_integration_center</code> are exactly the integrations that surface there, so a connector is
+      added with a row, never a code change.</p>
       <h2 id="plan-limits-settable-and-enforced">Plan limits — settable AND enforced</h2>
 <p><strong>Payment link (optional).</strong> Each plan form in this console carries a
 Payment link box. Paste the checkout address your payment provider gives you for that price

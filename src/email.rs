@@ -3241,7 +3241,7 @@ mod tests {
         // versa: the resolver serves this list for an `email` step (kanban t_88082a4c), so a
         // transport the admin can select but the list omits (or one it names but the picker does
         // not) is the drift this const exists to stop.
-        let admin = include_str!("../www-admin/index.html");
+        let admin = include_str!("../www-admin/modules/admin.js");
         for provider in EMAIL_PROVIDERS {
             assert!(
                 admin.contains(&format!("'{provider}'")),

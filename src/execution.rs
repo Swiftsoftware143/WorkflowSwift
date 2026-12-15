@@ -2684,7 +2684,9 @@ mod tests {
     /// and `n8n_converter`'s `notify_channels_emit_nodes_that_can_actually_run`.
     #[test]
     fn the_console_offers_only_deliverable_notify_channels() {
-        let spa = include_str!("../www-app/index.html");
+        // The notify Channel select moved out of the shell into the builder module during the SPA
+        // modular split (kanban t_e923a89b); the assertion reads the file that CARRIES the arm now.
+        let spa = include_str!("../www-app/js/builder.js");
         assert!(
             spa.contains("const channels = (S.notifyChannels && S.notifyChannels.channels) || ['webhook'];"),
             "the notify Channel select must render the FETCHED, configured set — not a literal list"
@@ -2735,7 +2737,8 @@ mod tests {
         // offline fallback is `webhook` alone, and its Channel select is built from the FETCHED set —
         // a literal list here would offer `email`/`sms` on an install with no sender, which the write
         // path refuses with a 422.
-        let admin = include_str!("../www-admin/index.html");
+        // The template editor's notify arm also moved out of the shell into the workflows module.
+        let admin = include_str!("../www-admin/modules/workflows.js");
         assert!(
             admin.contains("channels:['webhook']"),
             "the template editor's notify offline fallback must be webhook alone"

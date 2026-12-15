@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Contact us — WorkflowSwift</title>
 <meta name="robots" content="noindex">
+<script id="ws-theme-boot">(function(){try{var t=null;try{var m=document.cookie.match(/(?:^|;\s*)ws_theme=([^;]+)/);if(m)t=m[1];}catch(e){}if(!t){try{t=localStorage.getItem('ws_theme');}catch(e){}}if(t!=='dark'&&t!=='light'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){t='dark';}if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();</script>
 <style>
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f8fafc;color:#0f172a}
 .wrap{max-width:520px;margin:0 auto;padding:40px 20px}
@@ -27,6 +28,24 @@ button:disabled{opacity:.6;cursor:default}
 .back a{color:#2563eb;text-decoration:none}
 .answer{margin-top:14px;border-left:3px solid #22c55e;background:#f0fdf4;border-radius:6px;padding:12px 14px;font-size:14px;line-height:1.55;display:none;white-space:pre-wrap}
 .answer .head{font-size:12px;color:#166534;margin-bottom:4px;white-space:normal}
+</style>
+<style id="ws-theme">
+/* Night/day mode (David fleet rule 2026-12-15): public pages carry the toggle and follow the
+   visitor's OS scheme — the boot script above sets data-theme before paint, so there is no flash. */
+html{color-scheme:dark}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"] body{background:#0f1117;color:#e8eaed}
+html[data-theme="dark"] .card{background:#1a1d27;border-color:#2d3148;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+html[data-theme="dark"] p.sub,html[data-theme="dark"] label span{color:#9aa0a6}
+html[data-theme="dark"] input,html[data-theme="dark"] textarea{background:#1a1d27;border-color:#2d3148;color:#e8eaed}
+html[data-theme="dark"] .msg.ok{color:#818cf8}
+html[data-theme="dark"] .msg.err{color:#f87171}
+html[data-theme="dark"] .back a{color:#818cf8}
+html[data-theme="dark"] .answer{background:#12291f;border-left-color:#22c55e;color:#d1fae5}
+html[data-theme="dark"] .answer .head{color:#6ee7b7}
+.ws-theme-toggle{position:fixed;left:12px;bottom:12px;z-index:2147483000;display:inline-flex;align-items:center;gap:6px;background:#1a1d27;color:#e8eaed;border:1px solid #2d3148;border-radius:999px;padding:7px 12px;box-shadow:0 1px 2px rgba(0,0,0,.35);cursor:pointer;font:13px/1 system-ui,-apple-system,sans-serif}
+html[data-theme="light"] .ws-theme-toggle{background:#ffffff;color:#0f172a;border-color:#e2e8f0}
+.ws-theme-toggle:hover{filter:brightness(1.08)}
 </style>
 </head>
 <body>
@@ -152,5 +171,10 @@ button:disabled{opacity:.6;cursor:default}
   });
 })();
 </script>
+<script>function wsApplyTheme(n){var t=(n==='dark')?'dark':'light';document.documentElement.setAttribute('data-theme',t);try{localStorage.setItem('ws_theme',t);}catch(e){}try{document.cookie='ws_theme='+t+';domain=workflowswift.com;path=/;max-age=31536000;SameSite=Lax';}catch(e){}var l=document.getElementById('wsThemeLabel');if(l)l.textContent=(t==='dark')?'Day mode':'Night mode';var i=document.getElementById('wsThemeIcon');if(i)i.textContent=(t==='dark')?'☀️':'🌙';var b=document.getElementById('wsThemeToggle');if(b)b.title=(t==='dark')?'Switch to day mode':'Switch to night mode';}
+function wsToggleTheme(){wsApplyTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark');}
+function wsEnsureToggle(){if(document.getElementById('wsThemeToggle'))return;var b=document.createElement('button');b.type='button';b.id='wsThemeToggle';b.className='ws-theme-toggle';b.title='Switch day / night mode';b.setAttribute('aria-label','Switch day / night mode');b.onclick=wsToggleTheme;var i=document.createElement('span');i.id='wsThemeIcon';i.setAttribute('aria-hidden','true');i.textContent='🌙';var l=document.createElement('span');l.id='wsThemeLabel';l.textContent='Night mode';b.appendChild(i);b.appendChild(l);document.documentElement.appendChild(b);wsApplyTheme(document.documentElement.getAttribute('data-theme')||'light');}
+wsEnsureToggle();
+document.addEventListener('DOMContentLoaded',function(){try{wsEnsureToggle();}catch(e){}});</script>
 </body>
 </html>

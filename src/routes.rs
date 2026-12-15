@@ -1213,6 +1213,13 @@ pub fn create_router(state: AppState) -> Router {
         .nest("/provider-categories", provider_category_routes)
         .nest("/step-types", step_type_category_routes)
         .nest("/user-keys", user_key_routes)
+        // The Integration Center catalogue (David fleet rule 2026-12-15). Authenticated: the
+        // connected state is THIS account's own stored keys, taken from the token — no id in the
+        // path to spoof. Narrow by design: only the providers this app actually reads a key for.
+        .route(
+            "/integration-center",
+            get(handlers::integration_center_handler::catalogue),
+        )
         // Per-account email branding (kanban t_c3cfe7ba). Authenticated: the caller's OWN account
         // is taken from the token, so there is no id in the path to spoof. `logo_url` is written
         // only by the logo endpoints; `put_branding` preserves it when the panel echoes name/colour.

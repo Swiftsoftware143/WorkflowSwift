@@ -1,6 +1,56 @@
 "use strict";
 const API='/api/v1';
 
+// ── Mode-split navigation styles (David fleet rule 2026-12-15) ─────────────────────────────────
+// The nav's CSS lives beside the nav's renderer (this module), not inline in the shell, so a shell
+// edit is never the blast radius for a nav change (modularity gate, kanban t_9744c573). Injected once
+// at boot; the light rules use the console's light palette, the dark rules flip via `data-theme`.
+(function(){
+  var css = [
+    ".mode-switch{display:flex;background:#eef2f6;border:1px solid #e5e7eb;border-radius:8px;margin:0 12px 10px;padding:3px;gap:3px}",
+    ".mode-switch-btn{flex:1;padding:6px 8px;font-size:12px;font-weight:600;border:none;background:transparent;color:#64748b;border-radius:6px;cursor:pointer;transition:all .12s}",
+    ".mode-switch-btn:hover{color:#374151}",
+    ".mode-switch-btn.active{background:#fff;color:#2563eb;box-shadow:0 1px 2px rgba(0,0,0,.08)}",
+    ".section-title{padding:10px 16px 4px;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8}",
+    ".nav-item{display:block;width:100%;text-align:left;padding:7px 16px;font-size:13px;color:#475569;cursor:pointer;border:none;background:none;border-radius:6px;transition:all .1s}",
+    ".nav-item:hover{background:#f3f4f6;color:#111827}",
+    ".nav-item.active{background:#eff6ff;color:#2563eb;font-weight:600}",
+    ".pillar-header{display:flex;width:100%;align-items:center;justify-content:space-between;padding:9px 16px;font-size:13px;font-weight:600;color:#374151;cursor:pointer;border:none;background:none;border-radius:6px;transition:all .1s}",
+    ".pillar-header:hover{background:#f3f4f6}",
+    ".pillar-header.open{color:#111827}",
+    ".pillar-label{flex:1;text-align:left}",
+    ".pillar-caret{font-size:10px;color:#94a3b8;margin-left:6px}",
+    ".pillar-empty{padding:6px 16px 10px 28px;font-size:12px;color:#94a3b8}",
+    ".avatar-btn{display:block;width:100%;padding:0;border:none;background:none;cursor:pointer;text-align:left;border-radius:8px}",
+    ".avatar-btn:hover{background:#f3f4f6}",
+    ".avatar-menu{position:absolute;left:8px;right:8px;top:100%;z-index:30;background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:4px;margin-top:2px}",
+    ".avatar-menu-item{display:block;width:100%;text-align:left;padding:8px 10px;font-size:13px;color:#374151;border:none;background:none;border-radius:6px;cursor:pointer}",
+    ".avatar-menu-item:hover{background:#f3f4f6}",
+    'html[data-theme="dark"] .mode-switch{background:var(--surface-1);border-color:var(--line)}',
+    'html[data-theme="dark"] .mode-switch-btn{color:var(--muted)}',
+    'html[data-theme="dark"] .mode-switch-btn:hover{color:var(--ink)}',
+    'html[data-theme="dark"] .mode-switch-btn.active{background:var(--surface-2);color:var(--accent);box-shadow:none}',
+    'html[data-theme="dark"] .section-title{color:var(--muted)}',
+    'html[data-theme="dark"] .nav-item{color:var(--muted)}',
+    'html[data-theme="dark"] .nav-item:hover{background:var(--surface-2);color:var(--ink)}',
+    'html[data-theme="dark"] .nav-item.active{background:var(--accent-soft);color:var(--accent)}',
+    'html[data-theme="dark"] .pillar-header{color:var(--muted)}',
+    'html[data-theme="dark"] .pillar-header:hover{background:var(--surface-2);color:var(--ink)}',
+    'html[data-theme="dark"] .pillar-header.open{color:var(--ink)}',
+    'html[data-theme="dark"] .pillar-caret{color:var(--muted)}',
+    'html[data-theme="dark"] .pillar-empty{color:var(--muted)}',
+    'html[data-theme="dark"] .avatar-btn:hover{background:var(--surface-2)}',
+    'html[data-theme="dark"] .avatar-menu{background:var(--surface-3);border-color:var(--line);box-shadow:var(--shadow-2)}',
+    'html[data-theme="dark"] .avatar-menu-item{color:var(--ink)}',
+    'html[data-theme="dark"] .avatar-menu-item:hover{background:var(--surface-2)}'
+  ].join("\n");
+  var st = document.createElement('style');
+  st.id = 'ws-nav-css';
+  st.textContent = css;
+  document.head.appendChild(st);
+})();
+
+
 let TOKEN=localStorage.getItem('ws_token')||'';
 // kanban t_32a0f1f9 — the Admin Guide footer markup lives in the served shell (index.html
 // #console-nav-footer) so the admin index carries the door as BYTES and not only as JS that a grep
@@ -74,7 +124,7 @@ let ME=null;
 
 function showAdminTab(){return !!(ME&&ME.perm_is_super_admin)&&!IMPERSONATION;}
 
-let app={tab:'dashboard',sub:'overview',data:{},openTickets:0};
+let app={tab:'dashboard',sub:'overview',data:{},openTickets:0,mode:'workspace',avatarOpen:false,pillarOpen:null};
 // Last failed request's server message. api() otherwise swallows the body (returns null),
 // so a refused write (e.g. the 403 on surface CRUD for non-admins, or the Duplicate slug
 // error) had no way to reach the operator. showForm surfaces this on failure.
@@ -299,6 +349,9 @@ async function wsPaintSwitcher(){
 }
 
 function renderApp(){
+  // kanban t_ws-nav-top — clicking any tab/sub/pillar scrolls the page to the TOP (the console
+  // scrolls the window, not an inner panel, so a deep table left the next screen scrolled halfway).
+  window.scrollTo(0,0);
   document.body.innerHTML='';
   // kanban t_b92fbd43 — below 820px the sidebar is an off-canvas drawer (CSS .sidebar/.main).
   // Any action taken inside it closes the drawer, so a tap on a tab/sub does not leave the panel
@@ -398,6 +451,53 @@ const tabs=[
   {id:'admin',label:'🛠️ Admin',subs:['Usage','Settings','Users','Accounts','Portfolio Companies','Plans','Feature Definitions','Plan Requests','Credit Packs','Surfaces','Email Templates','Template Library','Industry Sources','Onboarding','Site Config','Feedback']},
 ];
 
+// ── Mode-split navigation (David fleet rule 2026-12-15) ─────────────────────────────────────────
+// The console menu is a MODE SWITCHER, not a stacked split. `USER_MENU` is the flat, three-section
+// list every signed-in user sees — Overview (daily) / Workspace & Brand / Developer & Account — and
+// the Admin mode is an accordion of six pillars. Every item is a [tabId, subLabel] pair — the SAME
+// keys `content()` dispatches on — so the nav is a pure re-arrangement of `tabs`, never a second
+// source of truth. "My Profile" moved to the avatar menu; "Payments"/"Bridge" are operator-only and
+// live under the Admin pillars. "Loyalty & Rewards" is present but empty: this app has no loyalty or
+// rewards module (no route, no table), so the pillar shows all six and says so rather than skipping.
+const USER_MENU=[
+  {section:'Overview (daily)',items:[
+    ['dashboard','Overview'],['workflows','Instances'],['support','Tickets'],
+  ]},
+  {section:'Workspace & Brand',items:[
+    ['workflows','All Workflows'],['workflows','Templates'],['workflows','Renditions'],
+    ['automation','Automations'],['automation','Agents'],['automation','Workspaces'],
+    ['crm','Leads'],['tags','Tags'],['tags','Tag Groups'],
+    ['dashboard','Brand Monitor'],['dashboard','Competitor Watch'],['dashboard','Prospecting'],
+    ['profile','Email Branding'],['profile','Team'],
+  ]},
+  {section:'Developer & Account',items:[
+    ['integrations','API Keys'],['integrations','Provider Keys'],
+    ['integrations','Integration Targets'],['integrations','Destination Values'],
+    ['integrations','CoreSwift Sync'],['integrations','MCP'],['integrations','n8n Proxy'],
+    ['comms','Webhooks'],['profile','Plans & Credits'],['profile','Invoices'],['profile','Checkout Sessions'],
+  ]},
+];
+
+const ADMIN_MENU=[
+  {pillar:'Overview & Ops',items:[
+    ['admin','Usage'],['admin','Settings'],['admin','Plan Requests'],['admin','Onboarding'],
+  ]},
+  {pillar:'Campaigns & Engagement',items:[
+    ['admin','Email Templates'],['admin','Template Library'],['admin','Surfaces'],
+  ]},
+  {pillar:'Loyalty & Rewards',items:[]},
+  {pillar:'Audience & Comms',items:[
+    ['admin','Industry Sources'],['admin','Feedback'],
+  ]},
+  {pillar:'Tenants & Billing',items:[
+    ['admin','Users'],['admin','Accounts'],['admin','Plans'],['admin','Credit Packs'],
+    ['admin','Portfolio Companies'],['profile','Payments'],
+  ]},
+  {pillar:'System & Support',items:[
+    ['admin','Feature Definitions'],['admin','Site Config'],['integrations','Bridge'],
+  ]},
+];
+
 function sidebar(){
   const nav=h('div',{className:'py-4'});
   nav.appendChild(h('div',{className:'px-4 py-2 text-lg font-bold text-gray-800'},'WorkflowSwift'));
@@ -418,48 +518,78 @@ function sidebar(){
     const meName=imp?String(imp.user_name||'Customer account'):String(me.name||me.email||'Account');
     const mePlan=imp?'':String(me.plan_name==null?'':me.plan_name).trim();
     const av=h('div',{style:'width:28px;height:28px;border-radius:50%;background:#4f46e5;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:12px;flex-shrink:0'},(meName.charAt(0)||'?').toUpperCase());
-    // A workspace that holds NO plan row still has a tier NAME here: it is the install's
-    // free tier, which the gates enforce on it (`features::plan_assigned` is the same
-    // resolver the limits read). Painting that name alone claims the customer bought it --
-    // the mirror image of the "bare user" label. Say which it is.
     const meAssigned=!!(me&&me.plan_assigned);
     const mePlanTxt=!mePlan?'\u2014':(meAssigned?mePlan:'No plan chosen \u2014 running on '+mePlan);
     const sub=imp?'Support session':mePlanTxt;
-    nav.appendChild(h('div',{className:'mx-3 mb-3 px-2 pb-3 flex items-center gap-2',style:'border-bottom:1px solid #f1f5f9'},
-      av,
-      h('div',{style:'min-width:0'},
-        h('div',{id:'me-name',title:meName,style:'font-size:13px;font-weight:600;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},meName),
-        h('div',{id:'me-plan',style:'margin-top:3px;font-size:11px;color:#475569'},sub))));
+    // AVATAR MENU (David fleet rule 2026-12-15): "Profile" lives HERE, not in the nav. The account
+    // block is the one click that opens it — My Profile + Log Out. The name and plan still paint so
+    // an operator always sees who they are and what tier the account is on.
+    const wrap=h('div',{className:'mx-3 mb-3 px-2 pb-2',style:'border-bottom:1px solid #f1f5f9;position:relative'});
+    wrap.appendChild(h('button',{type:'button',className:'avatar-btn',title:'Account menu','aria-haspopup':'menu','aria-expanded':app.avatarOpen?'true':'false',onclick:()=>{app.avatarOpen=!app.avatarOpen;renderApp()}},
+      h('div',{className:'flex items-center gap-2'},
+        av,
+        h('div',{style:'min-width:0;text-align:left'},
+          h('div',{id:'me-name',title:meName,style:'font-size:13px;font-weight:600;color:#1e293b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'},meName),
+          h('div',{id:'me-plan',style:'margin-top:3px;font-size:11px;color:#475569'},sub)))));
+    if(app.avatarOpen){
+      const menu=h('div',{className:'avatar-menu'});
+      menu.appendChild(h('button',{type:'button',className:'avatar-menu-item',onclick:()=>{app.avatarOpen=false;app.tab='profile';app.sub='my-profile';renderApp()}},'👤 My Profile'));
+      menu.appendChild(h('button',{type:'button',className:'avatar-menu-item',onclick:logout},'🚪 Log Out'));
+      wrap.appendChild(menu);
+    }
+    nav.appendChild(wrap);
   })();
-  // The workspace switcher sits under the account block: the account is who you are, the workspace
-  // is what every screen shows. Filled asynchronously by wsPaintSwitcher().
-  if(!IMPERSONATION) nav.appendChild(h('div',{id:'ws-switch-box',className:'mx-3 mb-3','data-workspace-switcher':'1'}));
-  // The Admin tab is the operator surface: every sub under it calls /admin/* (or the admin-level
-  // CRUDs), all of which answer 403 "Admin access required" to a tenant user. Same rule the
-  // ADASwift / FunnelSwift / CoreSwift consoles adopted: an operator-only screen is not offered to
-  // a non-operator. showAdminTab() also hides it while impersonating a tenant, whose token is not an
-  // admin token.
-  tabs.filter(t=>t.id!=='admin'||showAdminTab()).forEach(t=>{
-    const btn=h('button',{className:'tab-btn'+(app.tab===t.id?' active':''),onclick:()=>{app.tab=t.id;app.sub=subSlug(t.subs[0]);renderApp()}},t.label);
-    // HOW MANY SUPPORT REQUESTS ARE STILL WAITING (2026-11-07). A request filed from the public
-    // contact page or a workspace's own Tickets screen lands in the operator queue, and until now
-    // the only way to know one had arrived was to open the screen. `open_count` is the database's
-    // own count (not the page the console loaded), so the badge cannot stop at the page cap.
-    if(t.id==='support'&&(app.openTickets||0)>0){
-      btn.appendChild(h('span',{id:'support-badge',className:'badge',style:'margin-left:6px;background:#fef3c7;color:#92400e',title:app.openTickets+(app.openTickets===1?' support request is':' support requests are')+' still waiting for an answer'},String(app.openTickets)));
-    }
-    nav.appendChild(btn);
-    if(app.tab===t.id){
-      // Operator-only subs, hidden from a tenant for the same reason the Admin tab is:
-      // "Payments" is the platform's payment-gateway configuration and its route answers 403
-      // to a non-operator. Showing it produced a raw 403 pane (measured 2026-10-17).
-      t.subs.filter(s=>showAdminTab()||!OPERATOR_ONLY_SUBS.has(s)).forEach(s=>{
-        const sid=subSlug(s);
-        const sub=h('button',{className:'sub-item'+(app.sub===sid?' active':''),onclick:()=>{app.sub=sid;renderApp()}},s);
-        nav.appendChild(sub);
+  // ── MODE SWITCHER (David fleet rule 2026-12-15) ──────────────────────────────────────────────
+  // A segmented toggle at the top of the sidebar, shown ONLY to the operator: a regular user never
+  // sees it, and every /admin/* route still answers 403 to their session server-side (the toggle is
+  // a convenience, never the guard). Each mode renders only its own menu.
+  const isAdmin=showAdminTab();
+  const mode=isAdmin?(app.mode||'workspace'):'workspace';
+  if(isAdmin){
+    const sw=h('div',{className:'mode-switch',role:'tablist','aria-label':'Console mode'});
+    sw.appendChild(h('button',{type:'button',role:'tab','aria-selected':mode==='workspace'?'true':'false',className:'mode-switch-btn'+(mode==='workspace'?' active':''),onclick:()=>{app.mode='workspace';app.tab='dashboard';app.sub='overview';app.pillarOpen=null;renderApp()}},'My Workspace'));
+    sw.appendChild(h('button',{type:'button',role:'tab','aria-selected':mode==='admin'?'true':'false',className:'mode-switch-btn'+(mode==='admin'?' active':''),onclick:()=>{app.mode='admin';app.tab='admin';app.sub='usage';app.pillarOpen=null;renderApp()}},'Admin'));
+    nav.appendChild(sw);
+  }
+  // The workspace switcher is a WORKSPACE concern — it belongs to My Workspace, not the platform
+  // Admin pillars. Filled asynchronously by wsPaintSwitcher().
+  if(!IMPERSONATION&&mode==='workspace') nav.appendChild(h('div',{id:'ws-switch-box',className:'mx-3 mb-3','data-workspace-switcher':'1'}));
+  if(mode==='workspace'){
+    // USER MENU — a FLAT list in three labelled sections, no accordion.
+    USER_MENU.forEach(sec=>{
+      nav.appendChild(h('div',{className:'section-title'},sec.section));
+      sec.items.forEach(([tid,label])=>{
+        const sid=subSlug(label);
+        const item=h('button',{className:'nav-item'+(app.tab===tid&&app.sub===sid?' active':''),onclick:()=>{app.tab=tid;app.sub=sid;renderApp()}},label);
+        // The waiting-count badge that used to ride the Support tab now rides the Tickets item.
+        if(tid==='support'&&(app.openTickets||0)>0){
+          item.appendChild(h('span',{id:'support-badge',className:'badge',style:'margin-left:6px;background:#fef3c7;color:#92400e',title:app.openTickets+(app.openTickets===1?' support request is':' support requests are')+' still waiting for an answer'},String(app.openTickets)));
+        }
+        nav.appendChild(item);
       });
-    }
-  });
+    });
+  }else{
+    // ADMIN MENU — an accordion of six pillars, collapsed by default with the ACTIVE group open.
+    // Every item is a [tabId, subLabel] pair into the same `tabs`/`content()` dispatch.
+    const activeIdx=ADMIN_MENU.findIndex(p=>p.items.some(([tid,label])=>app.tab===tid&&app.sub===subSlug(label)));
+    const openIdx=(typeof app.pillarOpen==='number')?app.pillarOpen:activeIdx;
+    ADMIN_MENU.forEach((p,idx)=>{
+      const open=idx===openIdx;
+      nav.appendChild(h('button',{type:'button',className:'pillar-header'+(open?' open':''),'aria-expanded':open?'true':'false',onclick:()=>{app.pillarOpen=(openIdx===idx)?-1:idx;renderApp()}},
+        h('span',{className:'pillar-label'},p.pillar),
+        h('span',{className:'pillar-caret','aria-hidden':'true'},open?'▾':'▸')));
+      if(open){
+        if(!p.items.length){
+          nav.appendChild(h('div',{className:'pillar-empty'},'Not applicable — WorkflowSwift has no '+(p.pillar.toLowerCase())+' module (no route, no table).'));
+        }else{
+          p.items.forEach(([tid,label])=>{
+            const sid=subSlug(label);
+            nav.appendChild(h('button',{className:'nav-item'+(app.tab===tid&&app.sub===sid?' active':''),onclick:()=>{app.tab=tid;app.sub=sid;renderApp()}},label));
+          });
+        }
+      }
+    });
+  }
   // kanban t_06354530 / t_32a0f1f9 — the fleet guide standard: the console links its admin guide on
   // its OWN origin, and it is reachable from the console nav rather than merely served. The markup is
   // the node carried by the served shell (index.html #console-nav-footer), adopted here so the page
@@ -473,7 +603,8 @@ function sidebar(){
   nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-2"><a class="btn btn-ghost w-full" href="https://swiftsoftware.net/updates" target="_blank" rel="noopener" style="text-decoration:none">📣 Updates</a></div>');
   nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-2"><a class="btn btn-ghost w-full" href="https://swiftsoftware.net/workflowswift-roadmap" target="_blank" rel="noopener" style="text-decoration:none">🗺️ Roadmap</a></div>');
   nav.insertAdjacentHTML('beforeend','<div class="px-4 mt-2"><a class="btn btn-ghost w-full" href="https://swiftsoftware.net/workflowswift-feedback" target="_blank" rel="noopener" style="text-decoration:none">💬 Feedback</a></div>');
-  nav.appendChild(h('div',{className:'px-4 mt-6'},h('button',{className:'btn btn-ghost text-red-500 w-full',onclick:logout},'Log Out')));
+  // Log Out moved to the avatar menu (David fleet rule 2026-12-15) — the account block is the one
+  // place for account actions, so there is no second sign-out link cluttering the nav footer.
   return nav;
 }
 

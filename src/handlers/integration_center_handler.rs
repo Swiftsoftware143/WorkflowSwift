@@ -185,6 +185,81 @@ pub async fn get_destinations(
     Ok(Json(json!({"destinations": destinations})))
 }
 
+/// GET /api/v1/integration-center — the Integration Center catalogue (David fleet rule 2026-12-15).
+///
+/// Returns ONLY the providers this app actually reads a BYOK credential for
+/// (`show_in_integration_center`, set by migrations/170_integration_center_catalogue.sql), enriched
+/// with the `category` and `sign_up_url` the console's category filter and "Sign up at LINK" card
+/// need, and joined with THIS account's stored keys so the page can paint a live "N connected" count
+/// and a per-card Connect/Reconfigure state from one call — no second round-trip, no 274-provider
+/// wall, no coming-soon card and no Connect button for a key nothing reads.
+pub async fn catalogue(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> ApiResult<impl IntoResponse> {
+    let aid = Uuid::parse_str(&claims.aid).map_err(|_| AppError::Unauthorized)?;
+
+    let rows = sqlx::query(
+        r#"SELECT key, name, description, category, sign_up_url, requires_base_url,
+                  requires_metadata::text, icon
+           FROM available_providers
+           WHERE is_active AND show_in_integration_center
+           ORDER BY name ASC"#,
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    // This account's stored keys, provider + active only. The page needs the CONNECTED state, not the
+    // masked value (that stays behind `/provider-keys`).
+    let key_rows =
+        sqlx::query("SELECT provider, is_active FROM provider_keys WHERE tenant_id = $1")
+            .bind(aid)
+            .fetch_all(&state.db)
+            .await?;
+
+    let mut connected: HashMap<String, bool> = HashMap::new();
+    for k in key_rows.iter() {
+        let provider: String = k.try_get("provider").unwrap_or_default();
+        let active: bool = k.try_get("is_active").unwrap_or(false);
+        connected.insert(provider, active);
+    }
+
+    let mut connected_count = 0usize;
+    let providers: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            let key: String = row.try_get("key").unwrap_or_default();
+            let is_connected = connected.get(&key).copied().unwrap_or(false);
+            if is_connected {
+                connected_count += 1;
+            }
+            let metadata_raw: String = row
+                .try_get("requires_metadata")
+                .unwrap_or_else(|_| "[]".to_string());
+            let metadata: serde_json::Value =
+                serde_json::from_str(&metadata_raw).unwrap_or(json!([]));
+            json!({
+                "key": key,
+                "name": row.try_get::<&str, _>("name").unwrap_or(""),
+                "description": row.try_get::<Option<&str>, _>("description").unwrap_or(None),
+                "category": row.try_get::<Option<&str>, _>("category").unwrap_or(None),
+                "sign_up_url": row.try_get::<Option<&str>, _>("sign_up_url").unwrap_or(None),
+                "requires_base_url": row.try_get::<bool, _>("requires_base_url").unwrap_or(false),
+                "requires_metadata": metadata,
+                "icon": row.try_get::<Option<&str>, _>("icon").unwrap_or(None),
+                "connected": is_connected,
+            })
+        })
+        .collect();
+
+    let total = providers.len();
+    Ok(Json(json!({
+        "providers": providers,
+        "connected_count": connected_count,
+        "total": total,
+    })))
+}
+
 /// GET /api/v1/integration-destinations/values
 /// Fetch live destination values for a given provider + destination type
 /// e.g. ?provider=coreswift&destination_type=list returns the user's actual CoreSwift lists
