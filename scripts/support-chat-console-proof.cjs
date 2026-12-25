@@ -106,6 +106,8 @@ async function main() {
   const baseWsUsers = Number(wsSql('SELECT count(*) FROM users'));
   const baseWsErasures = Number(wsSql('SELECT count(*) FROM account_erasures'));
   const baseWsRetention = Number(wsSql('SELECT count(*) FROM erasure_billing_retention'));
+  const baseWsMailLog = Number(wsSql('SELECT count(*) FROM email_send_log'));
+  const baseWsKeyEvents = Number(wsSql('SELECT count(*) FROM api_key_events'));
 
   const reg = await api('POST', '/api/v1/auth/register', {
     name: 'Support Chat Probe', email: PROBE_EMAIL, password: PROBE_PASSWORD,
@@ -287,6 +289,8 @@ async function main() {
     // erase_tenant keeps the audit row + its retained billing snapshot for a REAL erasure; for a
     // throwaway probe those are probe residue too (erasure-acceptance.py purges them the same way).
     wsSql(`DELETE FROM erasure_billing_retention WHERE erased_tenant_id='${aid}'; DELETE FROM account_erasures WHERE erased_tenant_id='${aid}';`);
+    // Signup writes a (withheld) welcome-mail log row + API-key audit events; those name the probe.
+    wsSql(`DELETE FROM email_send_log WHERE to_email='${PROBE_EMAIL}'; DELETE FROM api_key_events WHERE owner_id='${aid}';`);
   }
 
   const leftTickets = Number(csSql(`SELECT count(*) FROM tickets WHERE number=${ticketNumber || -1}`));
@@ -314,6 +318,11 @@ async function main() {
     Number(wsSql('SELECT count(*) FROM account_erasures')) === baseWsErasures
     && Number(wsSql('SELECT count(*) FROM erasure_billing_retention')) === baseWsRetention,
     `erasures ${baseWsErasures}->${wsSql('SELECT count(*) FROM account_erasures')}, retention ${baseWsRetention}->${wsSql('SELECT count(*) FROM erasure_billing_retention')}`);
+  check('Z8 the probe signup left no welcome-mail log or API-key event row',
+    Number(wsSql('SELECT count(*) FROM email_send_log')) === baseWsMailLog
+    && Number(wsSql('SELECT count(*) FROM api_key_events')) === baseWsKeyEvents
+    && Number(wsSql(`SELECT count(*) FROM email_send_log WHERE to_email='${PROBE_EMAIL}'`)) === 0,
+    `mail_log ${baseWsMailLog}->${wsSql('SELECT count(*) FROM email_send_log')}, key_events ${baseWsKeyEvents}->${wsSql('SELECT count(*) FROM api_key_events')}`);
   check('Z6 no notice/bell row was left behind', nowNotifs === baseNotifs, `notifications ${baseNotifs}->${nowNotifs}`);
   check('Z7 the evidence screenshots exist', !!shotClosed && fs.existsSync(shotClosed) && !!shotOpen && fs.existsSync(shotOpen),
     `${shotClosed} | ${shotOpen}`);
