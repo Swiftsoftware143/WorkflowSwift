@@ -327,6 +327,12 @@ at the app they actually want and upgrades on this app's own plans.
 
 Contact David via Telegram. Tickets: `GET/POST /tickets`.
 
+Inside the signed-in console a **Support chat** bubble sits in the bottom-right corner, just above
+the guide "?" button. Ask a question and it answers from our published help articles; press
+**Talk to a person** and it files a ticket straight into our support desk. The bubble appears only
+while you are signed in and is removed when you sign out — the marketing pages carry the website
+chat instead, never both.
+
 ## Your templates
 
 Every account is pre-populated with the automation templates its plan allows — checkout and cart

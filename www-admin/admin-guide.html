@@ -194,6 +194,7 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
       <a href="#admin-settings-retention-and-outbound-providers" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Admin settings, retention and outbound providers</a>
       <a href="#workspaces-agents-and-tickets" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Workspaces, agents and tickets</a>
       <a href="#run-history-csv" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📥</span> Run history as a CSV</a>
+      <a href="#in-app-support-chat" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> In-app support chat (signed-in consoles)</a>
       <a href="#byok-provider-keys" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> BYOK — provider keys</a>
       <a href="#integration-center-coreswift" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Integration Center — CoreSwift</a>
       <a href="#integration-targets-step-dispatch-operator-provisioned" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Integration targets &amp; step dispatch — operator-provisioned</a>
@@ -716,6 +717,9 @@ when it is set.</p>
         batch, and reports how many it moved.</li>
       </ul>
       
+      <h2 id="in-app-support-chat">In-app support chat (signed-in consoles)</h2>
+      <p>Every signed-in console screen mounts the CoreSwift help-centre support widget in the bottom-right corner, addressed to this deployment&rsquo;s own helpdesk desk. The desk id is <strong>not hardcoded</strong>: it is read at runtime from the public help-centre index (<code>GET https://app.coreswiftcrm.com/api/public/helpdesk/kb/index</code>, field <code>tenant_id</code>) &mdash; the same desk the help centre embeds &mdash; so a different install resolves its own desk. The console loads the widget cross-origin (<code>https://app.coreswiftcrm.com/s/&lt;tenant&gt;/widget.js</code>; CoreSwift&rsquo;s public routes answer <code>access-control-allow-origin: *</code>) and a ticket filed from the chat lands in the SwiftSoftware desk queue.</p>
+      <p>Rules the console enforces: the widget loads only while a session is live; signing out (or a refused session) removes the script tag and the widget&rsquo;s DOM nodes, so the bubble never sits on the sign-in screen; exactly one bubble per page &mdash; the console loads no NewOaks embed (NewOaks stays on the public marketing pages), and the bubble sits above the console guide &ldquo;?&rdquo; button (48px at bottom 24 / right 24) so the corner never overlaps.</p>
       <h2 id="byok-provider-keys">BYOK — provider keys</h2>
       <p>Keys the <strong>customer</strong> brings (OpenAI, Resend/SendGrid, social, CoreSwift, …) are stored in
       <code>provider_keys</code> <strong>per tenant</strong> (<code>aid</code>), one row per (tenant, provider), entered in the app UI.</p>

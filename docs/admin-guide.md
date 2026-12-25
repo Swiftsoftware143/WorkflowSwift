@@ -217,6 +217,22 @@ per tenant, never per workspace** — see BYOK below.
 execution history). It is not a WorkflowSwift user-facing feature and nothing in the user sidebar
 exposes it — WorkflowSwift only hands work off and receives results.
 
+### In-app support chat (signed-in consoles)
+
+Every signed-in console screen mounts the CoreSwift help-centre support widget in the bottom-right
+corner, addressed to this deployment's own helpdesk desk. The desk id is **not hardcoded**: it is
+read at runtime from the public help-centre index (`GET https://app.coreswiftcrm.com/api/public/helpdesk/kb/index`,
+field `tenant_id`) — the same desk the help centre embeds — so a different install resolves its own
+desk. The console loads the widget cross-origin (`https://app.coreswiftcrm.com/s/<tenant>/widget.js`;
+CoreSwift's public routes answer `access-control-allow-origin: *`) and a ticket filed from the chat
+lands in the SwiftSoftware desk queue.
+
+Rules the console enforces: the widget loads only while a session is live; signing out (or a refused
+session) removes the script tag and the widget's DOM nodes, so the bubble never sits on the sign-in
+screen; exactly one bubble per page — the console loads no NewOaks embed (NewOaks stays on the public
+marketing pages), and the bubble sits above the console guide "?" button (48px at bottom 24 / right
+24) so the corner never overlaps.
+
 ## BYOK — provider keys
 
 Keys the **customer** brings (OpenAI, Resend/SendGrid, social, CoreSwift, …) are stored in
