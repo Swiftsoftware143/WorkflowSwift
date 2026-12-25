@@ -58,13 +58,14 @@ function csSupportChatUnload() {
   for (var i = 0; i < leftovers.length; i++) leftovers[i].remove();
 }
 
-// One sync entry point: signed-in console (S.view === 'app') loads the widget; every other state
-// — the sign-in screen, the session-ended bounce, right after sign-out — removes it. renderApp is
-// a preact const owned by core.js, so this file watches the state it exposes on a short tick
-// instead of editing core.js. The guards in Load/Unload make a tick that changes nothing free.
+// One sync entry point: a live console session (any view except the sign-in screen — the first-run
+// questionnaire and the industry picker are signed in too) loads the widget; the sign-in screen and
+// the session-ended bounce remove it. renderApp is a preact const owned by core.js, so this file
+// watches the state it exposes on a short tick instead of editing core.js. The guards in
+// Load/Unload make a tick that changes nothing free.
 function csSupportChatSync() {
   try {
-    if (API.isLoggedIn && S.view === 'app') csSupportChatLoad();
+    if (API.isLoggedIn && S.view !== 'login') csSupportChatLoad();
     else csSupportChatUnload();
   } catch (e) { /* before core.js has initialised its consts — try again next tick */ }
 }
