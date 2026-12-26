@@ -20,6 +20,11 @@ works.
 `max_users`, `retention_days`, `can_deploy_n8n`, `has_api_access`) so both views of
 a plan agree.
 
+**The public pricing page no longer reads these limits (2026-12-26).** `workflowswift.com/pricing` is a Start-free page only: it offers the free start and lists no
+paid plan, price, tier or allowance. Plan limits and prices are shown in the app on **Plan &
+Billing** to a signed-in user. The anonymous `GET /api/v1/public/plans` endpoint still exists,
+but no public page calls it.
+
 **The keys:**
 
 - Numeric: `max_workflows`, `max_templates`, `max_instances`, `max_users`, `max_automations`,

@@ -326,13 +326,11 @@ that does not complete is still in front of you. On an installation with neither
       <strong>canonical key names</strong>, mirrored into the legacy dedicated columns (<code>max_workflows</code>,
       <code>max_users</code>, <code>retention_days</code>, <code>can_deploy_n8n</code>, <code>has_api_access</code>) so both views of
       a plan agree.</p>
-      <p>
-<strong>The public pricing page reads these limits live.</strong> <code>workflowswift.com/pricing</code>
-paints each plan's workflow, user, tag, instance, API-key and history allowance from the same plan
-record this console writes, so raising a plan's allowance here changes the public page too — there is
-no second copy of the numbers to keep in step. A limit you do not set is left off the card; <code>-1</code>
-prints as <em>Unlimited</em>. <code>credits_monthly</code> prints as a monthly workflow-credit allowance
-when it is set.</p>
+            <p><strong>The public pricing page no longer reads these limits (2026-12-26).</strong> <code>workflowswift.com/pricing</code>
+      is a Start-free page only: it offers the free start and lists no paid plan, price, tier or
+      allowance. Plan limits and prices are shown in the app on <strong>Plan &amp; Billing</strong> to a
+      signed-in user. The anonymous <code>GET /api/v1/public/plans</code> endpoint still exists, but no
+      public page calls it.</p>
       <p><strong>The keys:</strong></p>
       <ul>
       <li>Numeric: <code>max_workflows</code>, <code>max_templates</code>, <code>max_instances</code>, <code>max_users</code>, <code>max_automations</code>,

@@ -227,14 +227,9 @@ were retired in the same pass for the same reason: no branding renderer, no audi
 audit table is empty and nothing writes to it) and no report builder exist anywhere in the product.
 A plan feature now exists only where the app actually enforces it.
 
-Your tier today:
-
-| | Workflows | Users | Instances | API access | n8n deploy |
-|---|---|---|---|---|---|
-| Free | 3 | 2 | 10 | – | – |
-| Starter | 15 | 10 | 100 | ✓ | ✓ |
-| Professional | unlimited | 25 | 1000 | ✓ | ✓ |
-| Enterprise | unlimited | unlimited | unlimited | ✓ | ✓ |
+Start on the free plan and open **Plan & Billing** inside the app to see the limits your
+workspace runs on today and how much of them you are using. Paid plans and their allowances
+are shown there too, once you are signed in.
 
 ## Email branding
 
