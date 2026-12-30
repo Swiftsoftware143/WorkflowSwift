@@ -369,6 +369,41 @@ a:focus-visible,button:focus-visible{outline:2px solid #dc2626;outline-offset:3p
 </div>
 </section>
 
+<style id="ws-cmp-style">
+.ws-cmp-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--surface-1);box-shadow:var(--shadow-1)}
+.ws-cmp{width:100%;border-collapse:collapse;font-size:.95rem;min-width:820px}
+.ws-cmp th,.ws-cmp td{padding:14px 18px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.ws-cmp th{font-size:.82rem;font-weight:700;color:var(--muted);white-space:nowrap}
+.ws-cmp td{color:var(--ink)}
+.ws-cmp thead th.ours{color:#4f46e5}
+.ws-cmp tbody tr:last-child td{border-bottom:0}
+.ws-cmp td.ours{background:var(--accent-soft);font-weight:600}
+.ws-cmp-note{font-size:.85rem;color:var(--muted);max-width:900px;margin:14px auto 0;text-align:center}
+@media (max-width:700px){.ws-cmp th,.ws-cmp td{padding:12px}}
+html[data-theme="light"] .ws-cmp td{color:#16181d}
+</style>
+<!-- SECTION: competitive comparison — our free plan vs each competitor's lowest paid plan (approved 2026-12-30) -->
+<section class="features" id="compare">
+<div class="container">
+  <h2>How Workflow<span class="accent">Swift</span> compares</h2>
+  <p class="subtitle">Our free plan next to the lowest paid plan from each leading automation tool — entry price shown.</p>
+  <div class="ws-cmp-scroll">
+  <table class="ws-cmp">
+    <thead>
+      <tr><th scope="col">Feature</th><th scope="col" class="ours">WorkflowSwift</th><th scope="col">Make.com</th><th scope="col">Pabbly Connect</th><th scope="col">Zapier</th><th scope="col">n8n Cloud</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Entry Price</strong></td><td class="ours">Free</td><td>Core $12/mo</td><td>Standard $19/mo</td><td>Professional $29.99/mo</td><td>Starter $24/mo</td></tr>
+      <tr><td>Included each month</td><td class="ours">50 credits</td><td>10,000 credits</td><td>10,000 tasks</td><td>750 tasks</td><td>2,500 executions</td></tr>
+      <tr><td>Annual-billing entry price</td><td class="ours">—</td><td>$12/mo</td><td>—</td><td>$19.99/mo</td><td>$20/mo</td></tr>
+      <tr><td>What the entry plan includes</td><td class="ours">3 workflows · 2 users · 10 instances · 2 integrations · 30-day run history</td><td>Unlimited active scenarios · scheduled runs · Make API</td><td>—</td><td>Multi-step Zaps · webhooks · premium apps</td><td>1 shared project · 5 concurrent runs</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="ws-cmp-note">Compare WorkflowSwift's free plan with each competitor's lowest paid plan (entry price shown). Competitor prices checked 30 Dec 2026 on their own pricing pages; monthly billing shown unless noted. WorkflowSwift free-plan facts from the live plan record, 30 Dec 2026.</p>
+</div>
+</section>
+
 <section class="cta">
 <div class="container">
   <h2>Ready to <span class="accent">automate</span> your work?</h2>
