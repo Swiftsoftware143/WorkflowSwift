@@ -379,8 +379,12 @@ a:focus-visible,button:focus-visible{outline:2px solid #dc2626;outline-offset:3p
 .ws-cmp tbody tr:last-child td{border-bottom:0}
 .ws-cmp td.ours{background:var(--accent-soft);font-weight:600}
 .ws-cmp-note{font-size:.85rem;color:var(--muted);max-width:900px;margin:14px auto 0;text-align:center}
+.ws-cmp-mod{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.06em;color:var(--muted);background:var(--surface-2,rgba(127,127,127,.14));border-radius:6px;padding:2px 7px;margin:0 8px 0 0;vertical-align:1px}
+.ws-cmp-feat{font-weight:600;color:var(--ink)}
+.ws-cmp-ben{display:block;font-size:.85rem;font-weight:400;color:var(--muted);margin-top:3px}
 @media (max-width:700px){.ws-cmp th,.ws-cmp td{padding:12px}}
-html[data-theme="light"] .ws-cmp td{color:#16181d}
+html[data-theme="light"] .ws-cmp td,html[data-theme="light"] .ws-cmp-feat{color:#16181d}
+html[data-theme="light"] .ws-cmp-mod{background:rgba(22,24,29,.06)}
 </style>
 <!-- SECTION: competitive comparison — our free plan vs each competitor's lowest paid plan (approved 2026-12-30) -->
 <section class="features" id="compare">
@@ -390,13 +394,23 @@ html[data-theme="light"] .ws-cmp td{color:#16181d}
   <div class="ws-cmp-scroll">
   <table class="ws-cmp">
     <thead>
-      <tr><th scope="col">Feature</th><th scope="col" class="ours">WorkflowSwift</th><th scope="col">Make.com</th><th scope="col">Pabbly Connect</th><th scope="col">Zapier</th><th scope="col">n8n Cloud</th></tr>
+      <tr><th scope="col">Module · Feature — benefit</th><th scope="col" class="ours">WorkflowSwift — Free</th><th scope="col">Make.com — Core</th><th scope="col">Zapier — Professional</th><th scope="col">n8n Cloud — Starter</th></tr>
     </thead>
     <tbody>
-      <tr><td><strong>Entry Price</strong></td><td class="ours">Free</td><td>Core $12/mo</td><td>Standard $19/mo</td><td>Professional $29.99/mo</td><td>Starter $24/mo</td></tr>
-      <tr><td>Included each month</td><td class="ours">50 credits</td><td>10,000 credits</td><td>10,000 tasks</td><td>750 tasks</td><td>2,500 executions</td></tr>
-      <tr><td>Annual-billing entry price</td><td class="ours">—</td><td>$12/mo</td><td>—</td><td>$19.99/mo</td><td>$20/mo</td></tr>
-      <tr><td>What the entry plan includes</td><td class="ours">3 workflows · 2 users · 10 instances · 2 integrations · 30-day run history</td><td>Unlimited active scenarios · scheduled runs · Make API</td><td>—</td><td>Multi-step Zaps · webhooks · premium apps</td><td>1 shared project · 5 concurrent runs</td></tr>
+      <tr><td><strong>Entry Price</strong></td><td class="ours"><strong>Free — $0, no card</strong></td><td>$12/mo (annual-billing price; month-to-month higher)</td><td>$29.99/mo monthly ($19.99/mo annual)</td><td>$24/mo monthly ($20/mo annual)</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">workflows &amp; automation</span><span class="ws-cmp-ben">connect tools without code</span></td><td class="ours">3 workflows · 1 automation</td><td>Unlimited active scenarios</td><td>Multi-step Zaps</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">Monthly usage</span></td><td class="ours">50 credits/month</td><td>10,000 credits/mo</td><td>750 tasks/mo</td><td>2,500 executions/mo</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">Instances</span><span class="ws-cmp-ben">run several workflows at once</span></td><td class="ours">10 instances</td><td>—</td><td>—</td><td>5 concurrent runs</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">Integrations</span><span class="ws-cmp-ben">connect your tools</span></td><td class="ours">2 integrations</td><td>Scheduled runs · Make API</td><td>Webhooks · premium apps</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">Run history</span></td><td class="ours">30 days</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">WORKFLOWS</span><span class="ws-cmp-feat">Notifications</span></td><td class="ours">50/hour</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">TEAM</span><span class="ws-cmp-feat">Users</span></td><td class="ours">2 users</td><td>—</td><td>—</td><td>1 shared project</td></tr>
+      <tr><td><span class="ws-cmp-mod">TEMPLATES</span><span class="ws-cmp-feat">Templates &amp; industries</span><span class="ws-cmp-ben">start from a ready workflow</span></td><td class="ours">3 templates · 1 industry</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">CLIENTS</span><span class="ws-cmp-feat">Client portfolio</span><span class="ws-cmp-ben">manage your own clients</span></td><td class="ours">5 clients · 10 tags</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">DASHBOARDS</span><span class="ws-cmp-feat">Show workflow output, not just logs</span></td><td class="ours">Built-in dashboards</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><span class="ws-cmp-mod">DEPLOY</span><span class="ws-cmp-feat">Your own n8n deployment</span><span class="ws-cmp-ben">the same engine, under your control</span></td><td class="ours">Paid</td><td>—</td><td>—</td><td>—</td></tr>
+      <tr><td><strong>API access</strong></td><td class="ours">Paid (free: none)</td><td>Make API included</td><td>—</td><td>—</td></tr>
+      <tr><td><strong>Support</strong></td><td class="ours">Community</td><td>—</td><td>—</td><td>—</td></tr>
     </tbody>
   </table>
   </div>
