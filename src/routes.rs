@@ -860,7 +860,10 @@ pub fn create_router(state: AppState) -> Router {
         .route(
             "/recipients",
             get(handlers::notify_handler::notify_recipients),
-        );
+        )
+        // ConsentLayer sender checks (kanban t_279c1e69): the newest answers the shared consent
+        // service gave this account's Notify sends — the same rows the Instances screen shows.
+        .route("/consent-checks", get(crate::consent_check::list_checks));
 
     // ── Admin routes (protected by admin middleware) ──
     let admin_routes = Router::new()

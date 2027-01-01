@@ -192,6 +192,7 @@ html[data-theme="light"] .sidebar{box-shadow:0 0 0 1px rgba(16,24,40,.05)}
       <a href="#feature-definitions" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Feature definitions</a>
       <a href="#accounts-and-tenants" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Accounts and tenants</a>
       <a href="#admin-settings-retention-and-outbound-providers" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Admin settings, retention and outbound providers</a>
+      <a href="#consentlayer-sender-checks--the-two-checks-every-notify-send-makes-shadow" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> ConsentLayer sender checks</a>
       <a href="#workspaces-agents-and-tickets" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Workspaces, agents and tickets</a>
       <a href="#run-history-csv" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📥</span> Run history as a CSV</a>
       <a href="#in-app-support-chat" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> In-app support chat (signed-in consoles)</a>
@@ -588,6 +589,59 @@ that does not complete is still in front of you. On an installation with neither
       from the provider configured above. That is deliberately not an <code>emailSend</code>/SMTP node — that node
       type declares an <code>smtp</code> credential this n8n does not hold, and ONE such node made a tenant's entire
       generated workflow un-activatable (<code>Missing required credential: smtp</code>).</p>
+      <h3 id="consentlayer-sender-checks--the-two-checks-every-notify-send-makes-shadow">ConsentLayer sender checks &mdash; the two checks every Notify send makes (shadow)</h3>
+      <p>Every Notify <strong>email</strong> or <strong>sms</strong> send asks the shared consent service (ConsentLayer,
+      <code>https://consent.mcontrol.fyi</code>) <strong>twice per message</strong>, from the one send path both doors use
+      (<code>notify::deliver</code>): once <strong>before the send is queued</strong> (for every recipient, before anything is
+      prepared) and again <strong>immediately before the provider call</strong>. The n8n mirror needs no check of its
+      own: its Notify node POSTs <code>/api/v1/notify/dispatch</code>, which runs the same two checks.</p>
+      <ul>
+        <li><strong>Tenant mapping</strong>: <code>consent.tenants.external_ref = workflowswift:&lt;account uuid&gt;</code>. Mapped today:
+        the SwiftSoftware account <code>98b21edd-ff52-4694-961a-74d991ca9786</code>, <strong>all 8 channels shadow</strong>
+        (<code>approval_reference</code> = &ldquo;2027-01-01 shadow-only (David: shadow/read-only first)&rdquo;). Until
+        per-workspace mapping (one credential per workspace) lands, every workspace&rsquo;s checks are recorded against
+        that mapped consent tenant.</li>
+        <li><strong>Credential</strong>: one <code>system_integration</code> credential, source system <code>workflowswift</code>
+        (<code>workflowswift-sender</code>), held only in the app environment &mdash; <code>CONSENT_LAYER_URL</code>,
+        <code>CONSENT_LAYER_TOKEN</code>, optional <code>CONSENT_LAYER_TIMEOUT_MS</code> (default 2000 ms) &mdash; never in
+        code. Rotate by minting a new credential in ConsentLayer, updating the env and redeploying, then revoking the
+        old one. WorkflowSwift is a relay source system (<code>can_grant</code> false): nothing here records a consent or
+        suppression event; the check only asks.</li>
+        <li><strong>What each answer does</strong> (one row per check in <code>consent_check_log</code>, shown on the
+        Instances &rarr; Consent checks panel):</li>
+      </ul>
+      <table>
+      <thead><tr><th>Answer</th><th>What the sender does</th></tr></thead>
+      <tbody>
+      <tr><td><code>allowed: true</code></td><td>sends</td></tr>
+      <tr><td><code>allowed: false</code>, <code>must_block: true</code></td><td><strong>STOPS</strong> the step &mdash; a suppression (opt-out, hard bounce, complaint) always stops, even in shadow. Nothing is sent, the run ends <code>failed</code>, the steps behind it do not run, and the step is <strong>not retried</strong></td></tr>
+      <tr><td><code>allowed: false</code>, <code>must_block: false</code> (shadow)</td><td>logs it (<code>blocked = false</code>) and <strong>continues</strong> &mdash; shadow records, it does not enforce</td></tr>
+      <tr><td>any error, timeout, non-2xx or unreadable reply</td><td><strong>FAIL CLOSED</strong>: the step stops, nothing is sent, the run ends <code>failed</code>, no retry</td></tr>
+      </tbody></table>
+      <p>The decision&rsquo;s <code>valid_until</code> is 60 s out and is never reused: only the two fresh answers a
+      message asks for are used (a queue answer older than 60 s would be re-checked at the send point).</p>
+      <ul>
+        <li><strong>Rollout switches</strong> &mdash; there is no per-workspace switch in WorkflowSwift; the levers live on
+        the ConsentLayer side and are set by the platform admin with an approval reference:
+        <code>consent.tenant_channel_enforcement</code> (per channel) <code>shadow</code> &rarr; <code>read_only</code> &rarr;
+        <code>enforce</code> &mdash; moving <code>email</code> and/or <code>sms</code> to <code>enforce</code> makes every
+        non-allowed answer <code>must_block</code> (the full stop). The <code>consent.tenant_policies</code> switches are all
+        OFF by default and each needs an <code>approval_reference</code>: <code>cold_email_prospecting</code> (lets a
+        suppression-checked cold email through), <code>missed_call_textback</code> (24-hour text-back after a missed call),
+        <code>offline_evidence_for_phone</code> (accepts paper/imported evidence for text and voice consent),
+        <code>max_consent_age_days</code> (consent older than this is expired) and <code>business_engagements</code> (which
+        engagements make a person warm). This app asks only on purpose <code>service</code> (a workflow notification to the
+        account&rsquo;s own people), which needs consent or a real relationship, so the marketing switches do not change what
+        a Notify step asks.</li>
+        <li><strong>Monitoring</strong>: ConsentLayer <code>scripts/monitor.sql</code> rule 5 alerts when one
+        <code>correlation_key</code> passes 10 <code>must_block</code> rows &mdash; a sender retrying after being told to stop.
+        The step stops on the first denial, so such a row is a loop to fix, not normal traffic.</li>
+        <li><strong>Surfaces</strong>: <code>GET /api/v1/notify/consent-checks</code> (session-scoped, newest 500 for the
+        account) is what the panel reads; <code>consent_check_log</code> (migration 173) is tenant-scoped with the standard
+        <code>tenant_isolation</code> policy, so account erasure sweeps it. <code>notify_send_attempts</code> gains the status
+        <code>consent_blocked</code>; <code>POST /api/v1/notify/dispatch</code> answers 400 for it (a 4xx, so n8n does not
+        retry).</li>
+      </ul>
   <p><strong>Sales alerts.</strong> The <strong>Sales alerts</strong> card on this screen takes the
   address you want told when an account asks to buy a plan. Filing a plan request &mdash; from the
   customer's Plan &amp; Billing screen, or by pressing Upgrade while checkout is not switched on &mdash;

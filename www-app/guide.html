@@ -168,6 +168,7 @@
       <a href="#tenancy-users-and-roles" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Tenancy, users and roles</a>
       <a href="#workspaces" class="nav-item" onclick="closeMobile()"><span class="nav-icon">🗂️</span> Workspaces</a>
       <a href="#workflows" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Workflows</a>
+      <a href="#consent-checks" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Consent checks</a>
       <a href="#templates" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Templates</a>
       <a href="#library" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📚</span> Library</a>
       <a href="#surfaces" class="nav-item" onclick="closeMobile()"><span class="nav-icon">📄</span> Surfaces</a>
@@ -368,6 +369,30 @@
       from <em>your own</em> workspace only — the account comes from your sign-in, never from the request — so it
       is safe to hand to a client, an auditor or your bookkeeper. A failed download says so in words rather
       than saving an empty file.</p>
+      <h2 id="consent-checks">Consent checks</h2>
+      <p>Every <strong>email</strong> or <strong>text</strong> a workflow step sends is asked about before it goes out. The question goes
+      to the shared consent service the platform&rsquo;s apps use (ConsentLayer), and it is asked <strong>twice for every
+      message</strong>: once before the send is queued, and again immediately before the message is handed to the sender.
+      Nothing on this screen has to be switched on &mdash; the checks run on their own for every Notify email/SMS step,
+      in the app and in the n8n copy alike.</p>
+      <p><strong>What you see:</strong></p>
+      <ul>
+        <li>The <strong>Consent checks</strong> panel at the bottom of <strong>Instances</strong> lists the newest answers for your
+        account: when, which of the two checks it was (<em>Before queueing</em> or <em>Before sending</em>), the channel, who it
+        was for, and the answer &mdash; <strong>Allowed</strong>, <strong>Refused (shadow)</strong>, or <strong>Stopped</strong>.</li>
+        <li>When the service says <strong>stop</strong> (someone has opted out, a hard bounce or a complaint is on file, or the
+        check itself could not be completed), the step <strong>stops</strong> right there: nothing is sent, the run ends as
+        <code>failed</code>, and <strong>the run does not retry it</strong>. Open the run&rsquo;s <strong>Logs</strong> and the step row
+        says <em>Held by the shared consent check &mdash; nothing was sent</em>, with the reason.</li>
+        <li>While the service is in its <strong>shadow</strong> stage (the stage it is in today), a refusal that is not a
+        do-not-contact hold is recorded in the panel as <em>Refused (shadow)</em> and the message still goes out. A
+        do-not-contact hold &mdash; an opt-out, a hard bounce, a complaint &mdash; always stops the send, even in shadow.</li>
+      </ul>
+      <p><strong>If a send was stopped and the person should be reachable again</strong>, the answer lives in the consent
+      records, not in this app. Sign in to the shared consent service console (or ask the platform operator) and record
+      the new instruction against that address: a new opt-in from the person, or a correction. An opt-out stays until
+      the person opts in again; a bounced address stays until a corrected one is recorded. Until that is recorded, the
+      next run is stopped the same way &mdash; do not retype the address to get around a hold.</p>
       <h2 id="templates">Templates</h2>
       <ul>
       <li>A template is a <strong>starting point for a workflow</strong>: <code>Install as Workflow</code> copies its steps into a new workflow of yours, which you can then edit

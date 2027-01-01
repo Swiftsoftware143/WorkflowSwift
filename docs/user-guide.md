@@ -128,6 +128,18 @@ Base API: `https://workflowswift.com/api/v1` — all non-public endpoints need
   the balance and is the one door for more (a credit-pack request — nothing is charged in the app,
   and our team adds the credits by hand).
 
+## Consent checks
+
+Every **email** or **text** a workflow step sends is asked about before it goes out. The question goes to the shared consent service the platform's apps use (ConsentLayer), and it is asked **twice for every message**: once before the send is queued, and again immediately before the message is handed to the sender. Nothing on this screen has to be switched on — the checks run on their own for every Notify email/SMS step, in the app and in the n8n copy alike.
+
+What you see:
+
+- The **Consent checks** panel at the bottom of **Instances** lists the newest answers for your account: when, which of the two checks it was (*Before queueing* or *Before sending*), the channel, who it was for, and the answer — **Allowed**, **Refused (shadow)**, or **Stopped**.
+- When the service says **stop** (someone has opted out, a hard bounce or a complaint is on file, or the check itself could not be completed), the step **stops** right there: nothing is sent, the run ends as `failed`, and **the run does not retry it**. Open the run's **Logs** and the step row says *Held by the shared consent check — nothing was sent*, with the reason.
+- While the service is in its **shadow** stage (the stage it is in today), a refusal that is not a do-not-contact hold is recorded in the panel as *Refused (shadow)* and the message still goes out. A do-not-contact hold — an opt-out, a hard bounce, a complaint — always stops the send, even in shadow.
+
+**If a send was stopped and the person should be reachable again**, the answer lives in the consent records, not in this app. Sign in to the shared consent service console (or ask the platform operator) and record the new instruction against that address: a new opt-in from the person, or a correction. An opt-out stays until the person opts in again; a bounced address stays until a corrected one is recorded. Until that is recorded, the next run is stopped the same way — do not retype the address to get around a hold.
+
 ## Templates
 
 - A template is a **starting point for a workflow**: `Install as Workflow` (`POST

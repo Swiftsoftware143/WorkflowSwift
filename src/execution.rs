@@ -741,6 +741,9 @@ pub fn classify_step_status(result: &Value) -> String {
         }
         Some(Value::String(s)) => match s.as_str() {
             "error" | "failed" => "failed".to_string(),
+            // A send withheld by the consent check stops the step and the run — it is a failure
+            // that must never read as `completed`, and the walk does not retry it.
+            "consent_blocked" => "failed".to_string(),
             "pending" => "pending".to_string(),
             "skipped" => "skipped".to_string(),
             "warning" => "warning".to_string(),
@@ -1929,6 +1932,25 @@ async fn walk(
             .map_err(|e| AppError::Internal(format!("DB error: {}", e)))?;
 
         step_results.push(result);
+
+        // A send the consent check withheld STOPS the step and everything behind it (kanban
+        // t_279c1e69). The step is recorded `failed` (never `completed`), the run ends `failed`,
+        // and nothing retries it — the denied decision is final for this run. Steps after a
+        // consent-blocked send must not execute (a later Notify step would be a second send).
+        if step_results
+            .last()
+            .and_then(|r| r.get("status"))
+            .and_then(|s| s.as_str())
+            == Some("consent_blocked")
+        {
+            tracing::info!(
+                instance_id = %instance_id,
+                step_order = i,
+                step_type = %step_type,
+                "walk stopped at a consent-blocked step — the rest of the run does not execute"
+            );
+            break;
+        }
 
         // A waiting step holds everything behind it: a `delay`/`wait` is waiting
         // for its timer and a `manual`/`approval` for a human. Running the steps

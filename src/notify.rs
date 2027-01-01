@@ -299,7 +299,8 @@ pub struct Attempt<'a> {
     pub step_index: Option<i32>,
     pub channel: &'a str,
     pub recipient: &'a str,
-    /// `sent` | `failed` | `refused` | `throttled` — the SAME vocabulary `NotifyOutcome` reports.
+    /// `sent` | `failed` | `refused` | `throttled` | `suppressed` | `consent_blocked` — the SAME
+    /// vocabulary `NotifyOutcome` reports.
     pub status: &'a str,
     pub detail: &'a str,
 }
@@ -341,14 +342,21 @@ impl NotifyOutcome {
 
     /// The step-result JSON both doors embed, so the console and the run log read the same shape.
     pub fn to_step_json(&self, step_index: usize) -> Value {
-        json!({
+        let mut v = json!({
             "step": step_index,
             "type": "notify",
             "status": self.status,
             "channel": self.channel,
             "detail": self.detail,
             "recipients": self.recipients,
-        })
+        });
+        // A consent-blocked step puts the reason where the run log's `error_message` reads it
+        // (`step_error_text` looks at `reason`), so the operator sees why the send stopped.
+        if self.status == "consent_blocked" {
+            v["reason"] = json!(self.detail);
+            v["consent_blocked"] = json!(true);
+        }
+        v
     }
 }
 
@@ -436,6 +444,68 @@ pub async fn deliver(
         }
     }
 
+    // ── ConsentLayer check 1 of 2 — BEFORE QUEUEING (kanban t_279c1e69) ─────────────────────
+    //
+    // Ask the shared consent service BEFORE this step queues a send for ANY recipient. Nothing
+    // has been prepared or sent yet at this point, so a block here stops the whole step with
+    // nothing queued and nothing sent.
+    //
+    //   * must_block (a suppression: an opt-out, a hard bounce, a complaint) → STOP the step;
+    //   * shadow-stage denial (must_block: false) → the gate logs it and the send continues;
+    //   * any error/timeout → the gate fails CLOSED (treated as a block — no send).
+    //
+    // The step is NOT retried after a block: the caller records the outcome and stops the run.
+    for r in &recipients {
+        let addr = r.address(channel);
+        if let Some(reason) = crate::consent_check::gate_notify(
+            &state.db,
+            aid,
+            workflow_id,
+            step_index,
+            channel,
+            &addr,
+            crate::consent_check::Point::Queue,
+        )
+        .await
+        {
+            let detail = format!("ConsentLayer withheld this {channel} send: {reason}");
+            record_attempt(
+                &state.db,
+                Attempt {
+                    aid,
+                    workflow_id,
+                    step_index,
+                    channel,
+                    recipient: &addr,
+                    status: "consent_blocked",
+                    detail: &detail,
+                },
+            )
+            .await;
+            tracing::info!(
+                aid = %aid,
+                workflow_id = ?workflow_id,
+                step = step_index,
+                reason = %reason,
+                point = "queue",
+                "consent check stopped the notify step — nothing was queued or sent"
+            );
+            return NotifyOutcome {
+                status: "consent_blocked".to_string(),
+                channel: channel.to_string(),
+                detail,
+                recipients: vec![json!({
+                    "user_id": r.user_id.to_string(),
+                    "name": r.name,
+                    "to": addr,
+                    "billing_contact": r.billing_contact,
+                    "status": "consent_blocked",
+                    "detail": reason,
+                })],
+            };
+        }
+    }
+
     // ── Send, one record per recipient ──────────────────────────────────────────────────────
     let message = config.get("message").and_then(|v| v.as_str()).unwrap_or("");
     let subject = config
@@ -447,6 +517,7 @@ pub async fn deliver(
     let mut failures = 0usize;
     let mut suppressed = 0usize;
     let mut first_error = String::new();
+    let mut consent_blocked: Option<String> = None;
     for r in &recipients {
         let addr = r.address(channel);
 
@@ -492,6 +563,58 @@ pub async fn deliver(
                 }));
                 continue;
             }
+        }
+
+        // ── ConsentLayer check 2 of 2 — IMMEDIATELY BEFORE SENDING (kanban t_279c1e69) ──────
+        //
+        // The answer from the queue check is only good for 60 seconds (`valid_until` is 60 s out),
+        // so it is never reused: the sender asks again here, right before the provider call. A
+        // must_block (a suppression, or anything the service decided since the queue check) or
+        // any error/timeout STOPS the send — fail closed — and the step ends `consent_blocked`;
+        // it is not retried.
+        if let Some(reason) = crate::consent_check::gate_notify(
+            &state.db,
+            aid,
+            workflow_id,
+            step_index,
+            channel,
+            &addr,
+            crate::consent_check::Point::Send,
+        )
+        .await
+        {
+            let detail = format!("ConsentLayer withheld this {channel} send: {reason}");
+            record_attempt(
+                &state.db,
+                Attempt {
+                    aid,
+                    workflow_id,
+                    step_index,
+                    channel,
+                    recipient: &addr,
+                    status: "consent_blocked",
+                    detail: &detail,
+                },
+            )
+            .await;
+            results.push(json!({
+                "user_id": r.user_id.to_string(),
+                "name": r.name,
+                "to": addr,
+                "billing_contact": r.billing_contact,
+                "status": "consent_blocked",
+                "detail": reason,
+            }));
+            tracing::info!(
+                aid = %aid,
+                workflow_id = ?workflow_id,
+                step = step_index,
+                reason = %reason,
+                point = "send",
+                "consent check stopped the notify send — the provider was not called"
+            );
+            consent_blocked = Some(reason);
+            break;
         }
 
         let sent = if channel == "email" {
@@ -581,6 +704,18 @@ pub async fn deliver(
         }));
     }
 
+    // A send blocked by the consent check is its own outcome: the step STOPPED mid-send and the
+    // remaining recipients were not attempted. It is never reported as `sent` or `failed` (the
+    // run must not retry it) — the walk ends the run on `consent_blocked`.
+    if let Some(reason) = consent_blocked {
+        return NotifyOutcome {
+            status: "consent_blocked".to_string(),
+            channel: channel.to_string(),
+            detail: format!("ConsentLayer withheld this {channel} send: {reason}"),
+            recipients: results,
+        };
+    }
+
     let status = if failures > 0 {
         "failed"
     } else if suppressed > 0 && suppressed == results.len() {
@@ -633,6 +768,9 @@ pub fn outcome_error(outcome: &NotifyOutcome) -> Option<AppError> {
         // Nothing was attempted because the recipient asked not to be mailed. That is not an error
         // the graph should retry, and it is not a delivery either — the run log carries it.
         "suppressed" => None,
+        // The consent check withheld the send (a must-block suppression, or the check could not
+        // be made — fail closed). A 4xx so the mirror does not retry it; the step STOPPED.
+        "consent_blocked" => Some(AppError::BadRequest(outcome.detail.clone())),
         "throttled" => Some(AppError::TooManyRequests(outcome.detail.clone())),
         "refused" => Some(AppError::BadRequest(outcome.detail.clone())),
         _ => Some(AppError::Upstream(outcome.detail.clone())),

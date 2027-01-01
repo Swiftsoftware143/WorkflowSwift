@@ -204,6 +204,59 @@ from the provider configured above. That is deliberately not an `emailSend`/SMTP
 type declares an `smtp` credential this n8n does not hold, and ONE such node made a tenant's entire
 generated workflow un-activatable (`Missing required credential: smtp`).
 
+### ConsentLayer sender checks — the two checks every Notify send makes (shadow)
+
+Every Notify **email** or **sms** send asks the shared consent service (ConsentLayer,
+`https://consent.mcontrol.fyi`) **twice per message**, from the one send path both doors use
+(`notify::deliver`): once **before the send is queued** (for every recipient, before anything is
+prepared) and again **immediately before the provider call**. The n8n mirror needs no check of its
+own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two checks.
+
+- **Tenant mapping**: `consent.tenants.external_ref = workflowswift:<account uuid>`. Mapped today:
+  the SwiftSoftware account `98b21edd-ff52-4694-961a-74d991ca9786`, **all 8 channels shadow**
+  (`approval_reference` = "2027-01-01 shadow-only (David: shadow/read-only first)"). Until
+  per-workspace mapping (one credential per workspace) lands, every workspace's checks are recorded
+  against that mapped consent tenant.
+- **Credential**: one `system_integration` credential, source system `workflowswift`
+  (`workflowswift-sender`), held only in the app environment — `CONSENT_LAYER_URL`,
+  `CONSENT_LAYER_TOKEN`, optional `CONSENT_LAYER_TIMEOUT_MS` (default 2000 ms) — never in code.
+  Rotate by minting a new credential in ConsentLayer, updating the env and redeploying, then
+  revoking the old one. WorkflowSwift is a relay source system (`can_grant` false): nothing here
+  records a consent or suppression event; the check only asks.
+- **What each answer does** (one row per check in `consent_check_log`, shown on the Instances →
+  Consent checks panel):
+
+  | Answer | What the sender does |
+  |---|---|
+  | `allowed: true` | sends |
+  | `allowed: false`, `must_block: true` | **STOPS** the step — a suppression (opt-out, hard bounce, complaint) always stops, even in shadow. Nothing is sent, the run ends `failed`, the steps behind it do not run, and the step is **not retried** |
+  | `allowed: false`, `must_block: false` (shadow) | logs it (`blocked = false`) and **continues** — shadow records, it does not enforce |
+  | any error, timeout, non-2xx or unreadable reply | **FAIL CLOSED**: the step stops, nothing is sent, the run ends `failed`, no retry |
+
+  The decision's `valid_until` is 60 s out and is never reused: only the two fresh answers a
+  message asks for are used (a queue answer older than 60 s would be re-checked at the send point).
+
+- **Rollout switches** — there is no per-workspace switch in WorkflowSwift; the levers live on the
+  ConsentLayer side and are set by the platform admin with an approval reference:
+  `consent.tenant_channel_enforcement` (per channel) `shadow` → `read_only` → `enforce` — moving
+  `email` and/or `sms` to `enforce` makes every non-allowed answer `must_block` (the full stop).
+  The `consent.tenant_policies` switches are all OFF by default and each needs an
+  `approval_reference`: `cold_email_prospecting` (lets a suppression-checked cold email through),
+  `missed_call_textback` (24-hour text-back after a missed call), `offline_evidence_for_phone`
+  (accepts paper/imported evidence for text and voice consent), `max_consent_age_days` (consent
+  older than this is expired) and `business_engagements` (which engagements make a person warm).
+  This app asks only on purpose `service` (a workflow notification to the account's own people),
+  which needs consent or a real relationship, so the marketing switches do not change what a
+  Notify step asks.
+- **Monitoring**: ConsentLayer `scripts/monitor.sql` rule 5 alerts when one `correlation_key`
+  passes 10 `must_block` rows — a sender retrying after being told to stop. The step stops on the
+  first denial, so such a row is a loop to fix, not normal traffic.
+- **Surfaces**: `GET /api/v1/notify/consent-checks` (session-scoped, newest 500 for the account)
+  is what the panel reads; `consent_check_log` (migration 173) is tenant-scoped with the standard
+  `tenant_isolation` policy, so account erasure sweeps it. `notify_send_attempts` gains the status
+  `consent_blocked`; `POST /api/v1/notify/dispatch` answers 400 for it (a 4xx, so n8n does not
+  retry).
+
 ## Workspaces, agents and tickets
 
 Users create **workspaces** within their tenant (the `portfolio_companies` table); a workspace carries
