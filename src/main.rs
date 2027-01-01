@@ -562,9 +562,18 @@ async fn apply_site_settings_mode() {
         }
     };
 
-    let db = db::connect(&url, 1, 4).await;
-
-    let settings = match crate::handlers::site_handler::load_settings(&db).await {
+    // The site settings row (`admin_settings.key = 'workflowswift_site'`) is TENANTLESS and the
+    // table is RLS-bound (tenant_id = app.tenant_id OR app.service = 'on'). This host-side applier
+    // ran OUTSIDE any scope, so every pooled connection was stamped fail-closed (empty tenant,
+    // service off), load_settings read NO row and rendered the hardcoded defaults — admin SEO
+    // saves committed the row and never reached workflowswift.com (kanban t_e5ee8512). Read it in
+    // the SERVICE scope, exactly like the API server's own boot path does (main.rs:220).
+    let settings = match db::service_scope(async {
+        let db = db::connect(&url, 1, 4).await;
+        crate::handlers::site_handler::load_settings(&db).await
+    })
+    .await
+    {
         Ok(s) => s,
         Err(e) => {
             eprintln!(
