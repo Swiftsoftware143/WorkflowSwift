@@ -85,13 +85,8 @@ impl SmsConfig {
 /// Returns `None` when the row is missing — that is "no SMS sender on this install", which every
 /// caller treats as CONFIGURED=false (fail-closed), never as "send anyway".
 pub async fn get_sms_config(state: &AppState) -> Option<SmsConfig> {
-    let raw = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT value FROM admin_settings WHERE key = 'sms'",
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten()?;
+    // Global install row (tenant_id IS NULL) — read in SERVICE scope (see db::global_setting).
+    let raw = crate::db::global_setting(&state.db, "sms").await?;
 
     let mut cfg = raw;
     if let Err(e) = open_config_secrets(&state.db, &mut cfg).await {

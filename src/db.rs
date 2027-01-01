@@ -60,6 +60,30 @@ pub fn current_scope() -> Option<(Option<Uuid>, bool)> {
     SCOPE.try_with(|s| (s.tenant, s.service)).ok()
 }
 
+/// Read one GLOBAL `admin_settings` row (a row with `tenant_id IS NULL`).
+///
+/// The table carries the same `tenant_isolation` policy as every tenant table, and the global
+/// rows name no tenant — so in a customer request's tenant scope a bare SELECT sees ZERO rows.
+/// That is right for the tenant's own settings, but the install-wide sender configuration
+/// (`email`, `sms`, `limits`) is read on tenant paths too: `email::is_configured` /
+/// `sms::is_configured` decide whether a Notify email/SMS step may be created and delivered, and
+/// `notify::per_hour_cap` reads the install-wide fallback cap. Reading those through this helper
+/// (SERVICE scope, cross-tenant read of ONE named key) is what lets the tenant path see the
+/// installer's provider config. Never use it for a tenant's own key.
+pub async fn global_setting(pool: &PgPool, key: &str) -> Option<serde_json::Value> {
+    service_scope(async {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT value FROM admin_settings WHERE key = $1",
+        )
+        .bind(key)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+    })
+    .await
+}
+
 /// `tokio::spawn`, carrying the CURRENT scope into the new task.
 ///
 /// A tokio task-local does not cross a `spawn` boundary, so a handler that enqueues work with a

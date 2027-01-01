@@ -265,13 +265,14 @@ pub async fn per_hour_cap(pool: &PgPool, aid: Uuid) -> i64 {
         return v;
     }
 
-    let global: Option<String> = sqlx::query_scalar(
-        "SELECT value->>'notify_per_hour' FROM admin_settings WHERE key = 'limits'",
-    )
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten();
+    // `limits` is a GLOBAL row (tenant_id IS NULL) — read in SERVICE scope.
+    let global: Option<String> = crate::db::global_setting(pool, "limits")
+        .await
+        .and_then(|v| {
+            v.get("notify_per_hour")
+                .and_then(|x| x.as_str())
+                .map(str::to_string)
+        });
     if let Some(v) = global.as_deref().and_then(|s| s.parse::<i64>().ok()) {
         return v;
     }

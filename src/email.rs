@@ -623,13 +623,8 @@ async fn record_send_outcome(
         result.as_ref().err().map(|e| e.as_str()).unwrap_or(""),
     )
     .await;
-    let row = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT value FROM admin_settings WHERE key = 'email'",
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    // GLOBAL row (tenant_id IS NULL): read in SERVICE scope (see db::global_setting).
+    let row = crate::db::global_setting(&state.db, "email").await;
 
     let Some(mut cfg) = row else { return };
     let Some(obj) = cfg.as_object_mut() else {
@@ -666,11 +661,17 @@ async fn record_send_outcome(
         );
     }
 
-    let _ =
-        sqlx::query("UPDATE admin_settings SET value = $1, updated_at = NOW() WHERE key = 'email'")
-            .bind(&cfg)
-            .execute(&state.db)
-            .await;
+    // The `email` row is GLOBAL (tenant_id IS NULL): the write must run in SERVICE scope or the
+    // tenant_isolation policy silently matches 0 rows and the operator's send history goes stale.
+    crate::db::service_scope(async {
+        let _ = sqlx::query(
+            "UPDATE admin_settings SET value = $1, updated_at = NOW() WHERE key = 'email'",
+        )
+        .bind(&cfg)
+        .execute(&state.db)
+        .await;
+    })
+    .await;
 }
 
 /// Record a message the transport REFUSED to attempt — the recipient is a fleet-harness / reserved
@@ -701,13 +702,8 @@ pub(crate) async fn record_withheld_send(
         ),
     };
     append_send_log(state, to, template_type, "withheld", &detail).await;
-    let row = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT value FROM admin_settings WHERE key = 'email'",
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    // GLOBAL row (tenant_id IS NULL): read in SERVICE scope (see db::global_setting).
+    let row = crate::db::global_setting(&state.db, "email").await;
 
     let Some(mut cfg) = row else { return };
     let Some(obj) = cfg.as_object_mut() else {
@@ -732,11 +728,17 @@ pub(crate) async fn record_withheld_send(
         );
     }
 
-    let _ =
-        sqlx::query("UPDATE admin_settings SET value = $1, updated_at = NOW() WHERE key = 'email'")
-            .bind(&cfg)
-            .execute(&state.db)
-            .await;
+    // The `email` row is GLOBAL (tenant_id IS NULL): the write must run in SERVICE scope or the
+    // tenant_isolation policy silently matches 0 rows and the operator's send history goes stale.
+    crate::db::service_scope(async {
+        let _ = sqlx::query(
+            "UPDATE admin_settings SET value = $1, updated_at = NOW() WHERE key = 'email'",
+        )
+        .bind(&cfg)
+        .execute(&state.db)
+        .await;
+    })
+    .await;
 }
 
 /// Email provider configuration, read from the `admin_settings` row keyed
@@ -925,13 +927,10 @@ fn cfg_str(cfg: &serde_json::Value, key: &str) -> String {
 /// the caller then refuses to send. There is deliberately **no** env-var
 /// fallback: a server-wide EMAIL_API_URL/EMAIL_API_KEY would silently shadow this.
 async fn get_email_config(state: &AppState) -> Option<EmailConfig> {
-    let cfg = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT value FROM admin_settings WHERE key = 'email'",
-    )
-    .fetch_optional(&state.db)
-    .await
-    .ok()
-    .flatten();
+    // The `email` row is GLOBAL (tenant_id IS NULL): a tenant-scoped request cannot see it with a
+    // bare SELECT under the tenant_isolation policy — read the install-wide row through the
+    // service-scope helper so a tenant's Notify email step sees the provider the install has.
+    let cfg = crate::db::global_setting(&state.db, "email").await;
 
     let cfg = match cfg {
         Some(c) => c,
