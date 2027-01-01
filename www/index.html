@@ -441,22 +441,41 @@ html[data-theme="light"] .ws-cmp-mod{background:rgba(22,24,29,.06)}
 </div>
 </footer>
 
-<script type="application/ld+json">
-{
+<script type="application/ld+json">{
   "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  "name": "WorkflowSwift",
-  "description": "No-code automation and data visualization platform",
-  "url": "https://workflowswift.com",
-  "applicationCategory": "BusinessApplication",
-  "operatingSystem": "Web",
-  "offers": {
-    "@type": "Offer",
-    "price": "0",
-    "priceCurrency": "USD"
-  }
-}
-</script>
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://swiftsoftware.net/#organization",
+      "name": "SwiftSoftware",
+      "url": "https://swiftsoftware.net/",
+      "logo": {
+        "@type": "ImageObject",
+        "url": "https://swiftsoftware.net/images/logo.png"
+      },
+      "sameAs": [
+        "https://github.com/Swiftsoftware143"
+      ]
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://workflowswift.com/#software",
+      "name": "WorkflowSwift",
+      "description": "No-code automation and data visualization platform",
+      "url": "https://workflowswift.com",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "publisher": {
+        "@id": "https://swiftsoftware.net/#organization"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    }
+  ]
+}</script>
 <!-- Cookie Consent Banner — compacted (kanban t_59ebec46, fleet-consistent with the ADASwift arm
      t_d4a63841): the fixed bar's own height is the band it can cover, so 16px/13px/1.5 gave a 98px
      bar at 800x600 and a 162px one at 390 wide (measured). Measured after: 79px at 800x600, 139px at
