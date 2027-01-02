@@ -212,17 +212,29 @@ Every Notify **email** or **sms** send asks the shared consent service (ConsentL
 prepared) and again **immediately before the provider call**. The n8n mirror needs no check of its
 own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two checks.
 
-- **Tenant mapping**: `consent.tenants.external_ref = workflowswift:<account uuid>`. Mapped today:
-  the SwiftSoftware account `98b21edd-ff52-4694-961a-74d991ca9786`, **all 8 channels shadow**
-  (`approval_reference` = "2027-01-01 shadow-only (David: shadow/read-only first)"). Until
-  per-workspace mapping (one credential per workspace) lands, every workspace's checks are recorded
-  against that mapped consent tenant.
-- **Credential**: one `system_integration` credential, source system `workflowswift`
-  (`workflowswift-sender`), held only in the app environment — `CONSENT_LAYER_URL`,
-  `CONSENT_LAYER_TOKEN`, optional `CONSENT_LAYER_TIMEOUT_MS` (default 2000 ms) — never in code.
-  Rotate by minting a new credential in ConsentLayer, updating the env and redeploying, then
-  revoking the old one. WorkflowSwift is a relay source system (`can_grant` false): nothing here
-  records a consent or suppression event; the check only asks.
+- **Tenant mapping**: `consent.tenants.external_ref = workflowswift:<account uuid>` — one consent
+  tenant per WorkflowSwift account, **all 8 accounts** (`7ea4dbb5…`, `f9a64f84…`, `3e3a9325…`,
+  `3dec3f26…`, `98b21edd…`, `c63ef5e5…`, `95f98a18…`, `071173ad…`) plus the app's platform tenant
+  `workflowswift:00000000-0000-0000-0000-000000000001` (the app-wide do-not-mail list's tenant).
+  Every channel is in **shadow** (`approval_reference` names card t_2db6df2f / t_ac939682; shadow
+  before a live sender is connected).
+- **Credentials — one per account** (card t_2db6df2f): each consent tenant has its own
+  `system_integration` credential (source system `workflowswift`), held only in the app
+  environment: `CONSENT_LAYER_URL`, `CONSENT_LAYER_TENANTS` (a JSON map account uuid →
+  `{token, consent_tenant_id, credential_id}`), optional `CONSENT_LAYER_TIMEOUT_MS` (default
+  2000 ms) — never in code. A check presents **the account's own credential**, so its decision and
+  every suppression it is judged against live in that account's consent tenant. The retired single
+  `CONSENT_LAYER_TOKEN` (SwiftSoftware's account credential) is no longer read. Rotate per account
+  by minting a new credential in ConsentLayer, updating the map entry and redeploying, then
+  revoking the old one.
+- **An account with no entry in the map** (a new signup, before its credential is provisioned)
+  uses the **platform tenant's** credential (`workflowswift:00000000-…-000000000001`, the tenant
+  that owns the app's one do-not-mail list and already holds the backfilled opt-outs) and logs a
+  WARN naming the account — never another customer's credential. If even the platform entry is
+  absent the check records an error and the send fails closed. Provision the account's own tenant +
+  credential to stop sharing the platform tenant.
+- **Relay source system**: WorkflowSwift is a relay (`can_grant` false) — it never records a
+  consent; a grant answers 422 `source_cannot_vouch`.
 - **What each answer does** (one row per check in `consent_check_log`, shown on the Instances →
   Consent checks panel):
 
@@ -251,8 +263,10 @@ own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two ch
 - **Sender-side opt-out pushes** (card t_03e01a00): `compliance::suppress` — the ONE writer of
   `email_suppressions` (the public opt-out page, the console do-not-mail list and the mail-events
   receiver all go through it) — spawns a bounded `POST {CONSENT_LAYER_URL}/v1/suppression-events`
-  after the row is committed, under the SAME `system_integration` credential
-  (`source.system = workflowswift`; WorkflowSwift is a relay, so a suppression pushes and a grant
+  after the row is committed, under the **platform tenant's** `system_integration` credential
+  (`workflowswift:00000000-0000-0000-0000-000000000001` — the app has ONE do-not-mail list under
+  its platform tenant, so that consent tenant is where its opt-out record lives;
+  `source.system = workflowswift`; WorkflowSwift is a relay, so a suppression pushes and a grant
   answers 422 `source_cannot_vouch`). Body: subject email, `channel: email`, `purpose: service`
   (this app's only send class), `action: suppressed`, `reason: opt_out`,
   `source.record_id = <email_suppressions row id>`, `captured_at` = the row's `created_at`,
@@ -269,6 +283,7 @@ own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two ch
 - **Completed-send reports** (card t_620febe1 addendum): once the provider accepted a message,
   `notify::deliver` spawns `POST {CONSENT_LAYER_URL}/v1/send-reports` with
   `{decision_id: <the Send-point decision id>, idempotency_key: "workflowswift:send:<notify_send_attempts row id>"}`
+  and the **account's own** credential — the same one that made the decision it reports on
   (no channel, purpose or correlation_key — the service copies them from the decision). Only a
   `sent` result is reported; a withheld (including harness-domain-withheld), failed, refused or
   consent-blocked send never is. A failed report is logged and never fails, delays or retries the

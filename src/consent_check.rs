@@ -24,22 +24,34 @@
 //!   only decisions used are the two fresh answers this message asked for, so a stale (>60 s)
 //!   answer is re-checked at the second point.
 //!
-//! The credential is a `system_integration` ConsentLayer credential for source system
-//! `workflowswift`; it lives in the WorkflowSwift environment (`CONSENT_LAYER_URL`,
-//! `CONSENT_LAYER_TOKEN`, optional `CONSENT_LAYER_TIMEOUT_MS`), never in code. WorkflowSwift is a
-//! relay source system — it cannot vouch for consent (`can_grant` false) — so it never records a
-//! GRANT; the same credential also (a) **pushes this app's own local opt-outs** as suppression
-//! events (`POST /v1/suppression-events`, see [`push_suppression`]) so any sender's next check
-//! blocks them, and (b) **reports completed sends** (`POST /v1/send-reports`, see [`report_send`])
-//! once the provider accepted the message. Every check from every workspace is recorded against
-//! the mapped consent tenant (`workflowswift:<account uuid>`) until per-workspace mapping (one
-//! credential per workspace) lands.
+//! The credentials are per-account `system_integration` ConsentLayer credentials for source system
+//! `workflowswift`, one per consent tenant `workflowswift:<account uuid>`. They live in the
+//! WorkflowSwift environment: `CONSENT_LAYER_URL`, `CONSENT_LAYER_TENANTS` (a JSON map account
+//! uuid → `{token, consent_tenant_id, credential_id}`), optional `CONSENT_LAYER_TIMEOUT_MS` —
+//! never in code. WorkflowSwift is a relay source system — it cannot vouch for consent
+//! (`can_grant` false) — so it never records a GRANT.
+//!
+//! * **A check uses the account's OWN credential** ([`credential_for`]): the decision, and the
+//!   suppressions it is judged against, belong to that account's consent tenant and to no other.
+//! * **The app-wide do-not-mail list pushes with the platform tenant's credential.** This app
+//!   mails as itself, so its local opt-out list is ONE list (`compliance::PLATFORM_TENANT`,
+//!   `00000000-0000-0000-0000-000000000001`), and its consent tenant
+//!   (`workflowswift:00000000-…-000000000001`) is the one that holds the opt-outs backfilled from
+//!   the old platform tenant. `push_suppression` posts under that tenant so the pushed record
+//!   sits where the app-wide list already lives.
+//! * **An account with no entry (`CONSENT_LAYER_TENANTS` has no row for it)** uses the platform
+//!   tenant's credential and logs a WARN naming the account — never another customer's
+//!   credential, never the retired single SwiftSoftware token. With neither entry present the
+//!   check records an error decision and the send fails closed.
+//! * **A completed-send report** (`POST /v1/send-reports`, see [`report_send`]) goes back with
+//!   the same account credential that made the Send-point decision it reports on.
 
 use sqlx::PgPool;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 pub const ENV_URL: &str = "CONSENT_LAYER_URL";
-pub const ENV_TOKEN: &str = "CONSENT_LAYER_TOKEN";
+pub const ENV_TENANTS: &str = "CONSENT_LAYER_TENANTS";
 pub const ENV_TIMEOUT_MS: &str = "CONSENT_LAYER_TIMEOUT_MS";
 
 /// The service answers within a second or two; a sender waiting longer than this has already
@@ -173,13 +185,105 @@ pub fn service_url() -> Option<String> {
     }
 }
 
-pub fn credential() -> Option<String> {
-    let raw = std::env::var(ENV_TOKEN).ok()?;
-    let trimmed = raw.trim().to_string();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed)
+/// One account's ConsentLayer credential, from `CONSENT_LAYER_TENANTS`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TenantCredential {
+    pub token: String,
+    pub consent_tenant_id: String,
+    pub credential_id: String,
+}
+
+/// Parse `CONSENT_LAYER_TENANTS`: a JSON object keyed by WorkflowSwift account uuid, each value
+/// `{"token": "...", "consent_tenant_id": "...", "credential_id": "..."}`. Keys are lowercased;
+/// an entry without a token is dropped (it could not authenticate).
+fn parse_tenants(raw: &str) -> HashMap<String, TenantCredential> {
+    let mut out = HashMap::new();
+    let parsed: serde_json::Value = match serde_json::from_str(raw) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(error = %e, "{ENV_TENANTS} is not valid JSON — no account credentials");
+            return out;
+        }
+    };
+    let Some(map) = parsed.as_object() else {
+        return out;
+    };
+    for (tenant, v) in map {
+        let token = v
+            .get("token")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if token.is_empty() {
+            continue;
+        }
+        out.insert(
+            tenant.trim().to_lowercase(),
+            TenantCredential {
+                token,
+                consent_tenant_id: v
+                    .get("consent_tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
+                credential_id: v
+                    .get("credential_id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
+            },
+        );
+    }
+    out
+}
+
+fn tenants() -> HashMap<String, TenantCredential> {
+    match std::env::var(ENV_TENANTS) {
+        Ok(raw) => parse_tenants(&raw),
+        Err(_) => HashMap::new(),
+    }
+}
+
+/// Resolve `tenant_id` against a parsed map. Returns the credential and whether it is the
+/// platform-tenant fallback (true = the account had no entry of its own).
+fn resolve_credential(
+    map: &HashMap<String, TenantCredential>,
+    tenant_id: Uuid,
+) -> Option<(TenantCredential, bool)> {
+    let key = tenant_id.to_string().to_lowercase();
+    if let Some(c) = map.get(&key) {
+        return Some((c.clone(), false));
+    }
+    let platform_key = crate::compliance::PLATFORM_TENANT
+        .to_string()
+        .to_lowercase();
+    map.get(&platform_key).cloned().map(|c| (c, true))
+}
+
+/// The credential WorkflowSwift presents for `tenant_id` — an account id for a check, the app's
+/// platform tenant (`compliance::PLATFORM_TENANT`) for the app-wide do-not-mail list.
+///
+/// An account with no entry of its own falls back to the PLATFORM tenant's credential (the tenant
+/// that owns the app's one do-not-mail list, `workflowswift:00000000-…-000000000001`) and says so
+/// at WARN level naming the account. It never uses another account's credential and never the
+/// retired single SwiftSoftware token. When neither entry is configured the caller records an
+/// error decision and the send fails closed.
+pub fn credential_for(tenant_id: Uuid) -> Option<TenantCredential> {
+    let map = tenants();
+    match resolve_credential(&map, tenant_id) {
+        Some((cred, false)) => Some(cred),
+        Some((cred, true)) => {
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                consent_tenant_id = %cred.consent_tenant_id,
+                "account has no ConsentLayer credential of its own; using the platform tenant credential"
+            );
+            Some(cred)
+        }
+        None => None,
     }
 }
 
@@ -231,8 +335,10 @@ pub async fn run_check(req: &CheckRequest<'_>) -> CheckDecision {
     let Some(base) = service_url() else {
         return error_decision(format!("consent layer not configured ({ENV_URL} unset)"));
     };
-    let Some(token) = credential() else {
-        return error_decision(format!("consent layer not configured ({ENV_TOKEN} unset)"));
+    let Some(cred) = credential_for(req.tenant_id) else {
+        return error_decision(format!(
+            "consent layer not configured: no credential for this account ({ENV_TENANTS})"
+        ));
     };
 
     let client = match reqwest::Client::builder()
@@ -262,7 +368,7 @@ pub async fn run_check(req: &CheckRequest<'_>) -> CheckDecision {
 
     let resp = match client
         .post(format!("{base}/v1/contact-checks"))
-        .bearer_auth(&token)
+        .bearer_auth(&cred.token)
         .json(&body)
         .send()
         .await
@@ -525,7 +631,12 @@ fn retryable_status(status: reqwest::StatusCode, body: &str) -> bool {
 /// Spawned by `compliance::suppress` AFTER the local row is committed — this never runs in the
 /// request path and a failed push never fails the person's opt-out. Bounded (one POST with a 2 s
 /// timeout, at most 2 retries with backoff on 5xx / `retryable: true`); a 4xx is a bug and logged.
-/// No token or URL in the environment → skipped with a log.
+///
+/// Posted with the PLATFORM tenant's credential (`credential_for(PLATFORM_TENANT)`): the local
+/// do-not-mail list is the app's ONE list under `compliance::PLATFORM_TENANT`, so its consent
+/// tenant `workflowswift:00000000-…-000000000001` — the one that already holds the opt-outs
+/// backfilled from the old platform tenant — is where the pushed event belongs. No URL or no
+/// configured credential → skipped with a log.
 pub async fn push_suppression(
     address: &str,
     mail_class: &str,
@@ -540,10 +651,10 @@ pub async fn push_suppression(
         );
         return;
     };
-    let Some(token) = credential() else {
+    let Some(cred) = credential_for(crate::compliance::PLATFORM_TENANT) else {
         tracing::warn!(
             address = %address,
-            "consent suppression push skipped: {ENV_TOKEN} is not set"
+            "consent suppression push skipped: no credential for the platform tenant ({ENV_TENANTS})"
         );
         return;
     };
@@ -571,7 +682,7 @@ pub async fn push_suppression(
     for attempt in 0..=PUSH_MAX_RETRIES {
         match client
             .post(&url)
-            .bearer_auth(&token)
+            .bearer_auth(&cred.token)
             .json(&body)
             .send()
             .await
@@ -646,8 +757,9 @@ pub fn push_suppression_spawn(
 
 /// Report ONE completed send on the Send-point decision (`POST /v1/send-reports`). Called ONLY
 /// after the provider accepted the message (a withheld, failed or skipped send is never reported)
-/// and always spawned: a failed report never fails, delays or retries the send.
-pub async fn report_send(decision_id: Uuid, idempotency_key: &str) {
+/// and always spawned: a failed report never fails, delays or retries the send. Reported with the
+/// credential of the account whose Send-point decision is being reported (`tenant_id`).
+pub async fn report_send(tenant_id: Uuid, decision_id: Uuid, idempotency_key: &str) {
     let Some(base) = service_url() else {
         tracing::warn!(
             decision_id = %decision_id,
@@ -655,10 +767,11 @@ pub async fn report_send(decision_id: Uuid, idempotency_key: &str) {
         );
         return;
     };
-    let Some(token) = credential() else {
+    let Some(cred) = credential_for(tenant_id) else {
         tracing::warn!(
+            tenant_id = %tenant_id,
             decision_id = %decision_id,
-            "consent send report skipped: {ENV_TOKEN} is not set"
+            "consent send report skipped: no credential for this account ({ENV_TENANTS})"
         );
         return;
     };
@@ -671,7 +784,7 @@ pub async fn report_send(decision_id: Uuid, idempotency_key: &str) {
     });
     match client
         .post(format!("{base}/v1/send-reports"))
-        .bearer_auth(&token)
+        .bearer_auth(&cred.token)
         .json(&body)
         .send()
         .await
@@ -704,9 +817,9 @@ pub async fn report_send(decision_id: Uuid, idempotency_key: &str) {
 }
 
 /// Spawn the completed-send report so it never delays the send (best-effort).
-pub fn report_send_spawn(decision_id: Uuid, idempotency_key: String) {
+pub fn report_send_spawn(tenant_id: Uuid, decision_id: Uuid, idempotency_key: String) {
     tokio::spawn(async move {
-        report_send(decision_id, &idempotency_key).await;
+        report_send(tenant_id, decision_id, &idempotency_key).await;
     });
 }
 
@@ -839,5 +952,71 @@ mod tests {
             ),
             "a fresh row after a lift is a new event"
         );
+    }
+
+    fn map_of(entries: &[(&str, &str)]) -> HashMap<String, TenantCredential> {
+        entries
+            .iter()
+            .map(|(t, tok)| {
+                (
+                    t.to_string(),
+                    TenantCredential {
+                        token: tok.to_string(),
+                        consent_tenant_id: format!("ct-{t}"),
+                        credential_id: format!("cred-{t}"),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tenants_map_parses_entries_and_drops_ones_without_a_token() {
+        let raw = r#"{
+            "7EA4DBB5-B0FF-4843-AF59-9DD7464558CC": {"token":"t1","consent_tenant_id":"c1","credential_id":"k1"},
+            "f9a64f84-1ac3-48b2-a0db-8f1a35da8756": {"token":"","consent_tenant_id":"c2","credential_id":"k2"}
+        }"#;
+        let m = parse_tenants(raw);
+        assert_eq!(m.len(), 1);
+        let c = &m["7ea4dbb5-b0ff-4843-af59-9dd7464558cc"];
+        assert_eq!(c.token, "t1");
+        assert_eq!(c.consent_tenant_id, "c1");
+        assert_eq!(c.credential_id, "k1");
+        assert!(parse_tenants("not json").is_empty());
+    }
+
+    #[test]
+    fn an_account_uses_its_own_credential_never_another_accounts() {
+        let x = "7ea4dbb5-b0ff-4843-af59-9dd7464558cc";
+        let y = "f9a64f84-1ac3-48b2-a0db-8f1a35da8756";
+        let m = map_of(&[(x, "tok-x"), (y, "tok-y")]);
+        let (cx, fb) = resolve_credential(&m, x.parse::<Uuid>().unwrap()).unwrap();
+        assert!(!fb);
+        assert_eq!(cx.token, "tok-x");
+        let (cy, fb) = resolve_credential(&m, y.parse::<Uuid>().unwrap()).unwrap();
+        assert!(!fb);
+        assert_eq!(cy.token, "tok-y");
+    }
+
+    #[test]
+    fn an_account_with_no_entry_falls_back_to_the_platform_tenant_only() {
+        let platform = crate::compliance::PLATFORM_TENANT.to_string();
+        let x = "7ea4dbb5-b0ff-4843-af59-9dd7464558cc";
+        let unmapped = "11111111-2222-3333-4444-555555555555";
+        let m = map_of(&[(&platform, "tok-platform"), (x, "tok-x")]);
+        // The platform tenant resolves directly, not as a fallback.
+        let (cp, fb) = resolve_credential(&m, crate::compliance::PLATFORM_TENANT).unwrap();
+        assert!(!fb);
+        assert_eq!(cp.token, "tok-platform");
+        // An unmapped account gets the platform tenant credential, marked as the fallback —
+        // never account X's credential.
+        let (cu, fb) = resolve_credential(&m, unmapped.parse::<Uuid>().unwrap()).unwrap();
+        assert!(fb);
+        assert_eq!(cu.token, "tok-platform");
+        assert_ne!(cu.token, "tok-x");
+        // With no platform entry at all there is no credential: the check fails closed.
+        let only_x = map_of(&[(x, "tok-x")]);
+        assert!(resolve_credential(&only_x, unmapped.parse::<Uuid>().unwrap()).is_none());
+        assert!(resolve_credential(&HashMap::new(), x.parse::<Uuid>().unwrap()).is_none());
     }
 }
