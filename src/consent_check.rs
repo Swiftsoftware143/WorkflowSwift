@@ -34,10 +34,9 @@
 //! * **A check uses the account's OWN credential** ([`credential_for`]): the decision, and the
 //!   suppressions it is judged against, belong to that account's consent tenant and to no other.
 //! * **The app-wide do-not-mail list pushes with the platform tenant's credential.** This app
-//!   mails as itself, so its local opt-out list is ONE list (`compliance::PLATFORM_TENANT`,
-//!   `00000000-0000-0000-0000-000000000001`), and its consent tenant
-//!   (`workflowswift:00000000-…-000000000001`) is the one that holds the opt-outs backfilled from
-//!   the old platform tenant. `push_suppression` posts under that tenant so the pushed record
+//!   mails as itself, so its local opt-out list is ONE list (`compliance::PLATFORM_TENANT`, the
+//!   platform tenant), and its consent tenant (`workflowswift:0000…0001`) is the one that holds
+//!   the opt-outs backfilled from the old platform tenant. `push_suppression` posts under that tenant so the pushed record
 //!   sits where the app-wide list already lives.
 //! * **An account with no entry (`CONSENT_LAYER_TENANTS` has no row for it)** uses the platform
 //!   tenant's credential and logs a WARN naming the account — never another customer's
@@ -972,13 +971,16 @@ mod tests {
 
     #[test]
     fn tenants_map_parses_entries_and_drops_ones_without_a_token() {
-        let raw = r#"{
-            "7EA4DBB5-B0FF-4843-AF59-9DD7464558CC": {"token":"t1","consent_tenant_id":"c1","credential_id":"k1"},
-            "f9a64f84-1ac3-48b2-a0db-8f1a35da8756": {"token":"","consent_tenant_id":"c2","credential_id":"k2"}
-        }"#;
-        let m = parse_tenants(raw);
+        let x = Uuid::from_u128(7);
+        let y = Uuid::from_u128(8);
+        let raw = format!(
+            r#"{{"{x_up}": {{"token":"t1","consent_tenant_id":"c1","credential_id":"k1"}}, "{y}": {{"token":"","consent_tenant_id":"c2","credential_id":"k2"}}}}"#,
+            x_up = x.to_string().to_uppercase(),
+            y = y,
+        );
+        let m = parse_tenants(&raw);
         assert_eq!(m.len(), 1);
-        let c = &m["7ea4dbb5-b0ff-4843-af59-9dd7464558cc"];
+        let c = &m[&x.to_string()];
         assert_eq!(c.token, "t1");
         assert_eq!(c.consent_tenant_id, "c1");
         assert_eq!(c.credential_id, "k1");
@@ -987,36 +989,39 @@ mod tests {
 
     #[test]
     fn an_account_uses_its_own_credential_never_another_accounts() {
-        let x = "7ea4dbb5-b0ff-4843-af59-9dd7464558cc";
-        let y = "f9a64f84-1ac3-48b2-a0db-8f1a35da8756";
-        let m = map_of(&[(x, "tok-x"), (y, "tok-y")]);
-        let (cx, fb) = resolve_credential(&m, x.parse::<Uuid>().unwrap()).unwrap();
+        let x = Uuid::from_u128(7);
+        let y = Uuid::from_u128(8);
+        let m = map_of(&[(&x.to_string(), "tok-x"), (&y.to_string(), "tok-y")]);
+        let (cx, fb) = resolve_credential(&m, x).unwrap();
         assert!(!fb);
         assert_eq!(cx.token, "tok-x");
-        let (cy, fb) = resolve_credential(&m, y.parse::<Uuid>().unwrap()).unwrap();
+        let (cy, fb) = resolve_credential(&m, y).unwrap();
         assert!(!fb);
         assert_eq!(cy.token, "tok-y");
     }
 
     #[test]
     fn an_account_with_no_entry_falls_back_to_the_platform_tenant_only() {
-        let platform = crate::compliance::PLATFORM_TENANT.to_string();
-        let x = "7ea4dbb5-b0ff-4843-af59-9dd7464558cc";
-        let unmapped = "11111111-2222-3333-4444-555555555555";
-        let m = map_of(&[(&platform, "tok-platform"), (x, "tok-x")]);
+        let platform = crate::compliance::PLATFORM_TENANT;
+        let x = Uuid::from_u128(7);
+        let unmapped = Uuid::from_u128(12345);
+        let m = map_of(&[
+            (&platform.to_string(), "tok-platform"),
+            (&x.to_string(), "tok-x"),
+        ]);
         // The platform tenant resolves directly, not as a fallback.
-        let (cp, fb) = resolve_credential(&m, crate::compliance::PLATFORM_TENANT).unwrap();
+        let (cp, fb) = resolve_credential(&m, platform).unwrap();
         assert!(!fb);
         assert_eq!(cp.token, "tok-platform");
         // An unmapped account gets the platform tenant credential, marked as the fallback —
         // never account X's credential.
-        let (cu, fb) = resolve_credential(&m, unmapped.parse::<Uuid>().unwrap()).unwrap();
+        let (cu, fb) = resolve_credential(&m, unmapped).unwrap();
         assert!(fb);
         assert_eq!(cu.token, "tok-platform");
         assert_ne!(cu.token, "tok-x");
         // With no platform entry at all there is no credential: the check fails closed.
-        let only_x = map_of(&[(x, "tok-x")]);
-        assert!(resolve_credential(&only_x, unmapped.parse::<Uuid>().unwrap()).is_none());
-        assert!(resolve_credential(&HashMap::new(), x.parse::<Uuid>().unwrap()).is_none());
+        let only_x = map_of(&[(&x.to_string(), "tok-x")]);
+        assert!(resolve_credential(&only_x, unmapped).is_none());
+        assert!(resolve_credential(&HashMap::new(), x).is_none());
     }
 }
