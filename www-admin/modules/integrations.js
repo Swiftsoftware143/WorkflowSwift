@@ -640,3 +640,48 @@ window.unassignTag=async function(tagId){
   showMsg(r?(r.message||'Tag unassigned'):('Unassign failed: '+(LAST_ERR||'request failed')),r?undefined:'error');
   if(r)renderPage();
 };
+
+// --- Tags: assign (POST /tags/assign {tag_id, entity_type, entity_id}) ---
+// The twin of Unassign above; same inputs because the route is the same shape (kanban t_dc2421bc).
+window.assignTag=async function(tagId){
+  const et=prompt('Assign this tag to which entity TYPE? (e.g. lead, workflow, contact)');
+  if(!et)return;
+  const eid=prompt('Entity id (uuid) to assign tag '+tagId+' to:');
+  if(!eid)return;
+  const r=await api('/tags/assign',{method:'POST',body:JSON.stringify({tag_id:tagId,entity_type:et,entity_id:eid})});
+  showMsg(r?(r.message||'Tag assigned'):('Assign failed: '+(LAST_ERR||'request failed')),r?undefined:'error');
+  if(r)renderPage();
+};
+
+// --- Dashboard Tabs results (GET /dashboard/brand-monitor/{id}/results, /dashboard/prospecting/{id}/results) ---
+// Both answer {results:[...]}; the panel row's Results action shows them in a plain modal table.
+function showResultsModal(title, rows, cols){
+  const old=document.getElementById('ic-results-modal'); if(old)old.remove();
+  const bg=document.createElement('div');
+  bg.id='ic-results-modal';
+  bg.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px';
+  const box=document.createElement('div');
+  box.className='card';
+  box.style.cssText='max-width:920px;width:100%;max-height:80vh;overflow:auto;background:#fff;padding:18px';
+  const head='<div class="flex items-center justify-between mb-3"><h3 class="font-bold">'+escHtml(title)+'</h3><button class="btn btn-sm btn-ghost" id="ic-rm-close">Close</button></div>';
+  const body=(rows&&rows.length)
+    ? '<table class="table"><thead><tr>'+cols.map(c=>'<th>'+escHtml(c)+'</th>').join('')+'</tr></thead><tbody>'
+      +rows.map(r=>'<tr>'+cols.map(c=>'<td class="text-xs">'+escHtml(String(r[c]==null?'':r[c]))+'</td>').join('')+'</tr>').join('')
+      +'</tbody></table>'
+    : '<p class="text-sm text-gray-400">No results stored for this item yet.</p>';
+  box.innerHTML=head+body;
+  bg.appendChild(box); document.body.appendChild(bg);
+  const close=()=>bg.remove();
+  box.querySelector('#ic-rm-close').onclick=close;
+  bg.onclick=(e)=>{ if(e.target===bg)close(); };
+}
+window.brandMonitorResults=async function(id){
+  const d=await api('/dashboard/brand-monitor/'+encodeURIComponent(id)+'/results');
+  if(!d){ showMsg('Could not load results: '+(LAST_ERR||'request failed'),'error'); return; }
+  showResultsModal('Brand monitor mentions', d.results||[], ['source','title','snippet','sentiment','published_at']);
+};
+window.prospectingResults=async function(id){
+  const d=await api('/dashboard/prospecting/'+encodeURIComponent(id)+'/results');
+  if(!d){ showMsg('Could not load results: '+(LAST_ERR||'request failed'),'error'); return; }
+  showResultsModal('Prospect results', d.results||[], ['business_name','business_website','business_phone','business_email','rating']);
+};

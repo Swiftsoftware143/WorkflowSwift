@@ -59,6 +59,16 @@ const LegalEdit = ({ doc, onDone }) => {
     </div>`;
 };
 
+// The pop-up's read is the ONE resolver (GET /legal-library/{doc_key}/resolved), so a workflow
+// override or a freshly edited default is what the customer sees the moment it opens (kanban t_dc2421bc).
+const openLegalDoc = async (it) => {
+  try {
+    const r = await API.get('/legal-library/' + encodeURIComponent(it.doc_key) + '/resolved');
+    S.legalOpen = (r && r.body != null) ? Object.assign({}, it, r) : it;
+  } catch (e) { S.legalOpen = it; }
+  renderApp();
+};
+
 const LegalPopup = ({ doc, onClose }) => html`
   <div class="modal-bg" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class="modal" style="max-width:560px;max-height:80vh;overflow:auto">
@@ -114,7 +124,7 @@ const LibraryView = () => {
           <div class="flex items-center gap-2">
             ${isPortfolio
               ? html`<a class="btn-outline text-sm" style="text-decoration:none" href=${'/api/v1/legal/' + encodeURIComponent(it.slug) + '?account_id=' + encodeURIComponent(accountId)} target="_blank" rel="noopener">View shared page ↗</a>`
-              : html`<button class="btn-outline text-sm" onClick=${() => { S.legalOpen = it; renderApp(); }}>View</button>`}
+              : html`<button class="btn-outline text-sm" onClick=${() => openLegalDoc(it)}>View</button>`}
             <button class="btn text-sm" onClick=${() => { S.legalEdit = it; renderApp(); }}>Edit</button>
           </div>
         </div>`)}

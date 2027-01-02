@@ -86,6 +86,7 @@ async function renderCoreswiftSync(c){
     +'<tbody id="cs_rows"></tbody></table>'
     +'<button class="btn btn-ghost btn-sm mt-2" id="cs_add">+ Add mapping</button>'
     +'<div class="mt-5 flex items-center gap-3"><button class="btn btn-primary" id="cs_save">Save</button>'
+    +'<button class="btn btn-ghost" id="cs_push" title="POST /integrations/coreswift/push — send the most recently captured lead to CoreSwift now (manual fallback)">Push last captured lead</button>'
     +'<span id="cs_status" class="text-sm text-gray-500"></span></div>';
 
   const enabledEl=bodyBox.querySelector('#cs_enabled');
@@ -173,6 +174,25 @@ async function renderCoreswiftSync(c){
       statusEl.textContent='Saved — '+n+' mapping rule'+(n===1?'':'s')+'.';
     }else{
       statusEl.textContent='Save failed: '+(LAST_ERR||'request failed');
+      showMsg(statusEl.textContent,'error');
+    }
+  };
+
+  // Manual fallback push (POST /integrations/coreswift/push, kanban t_dc2421bc): sends the most
+  // recently captured lead for this account. A refusal names its cause (no lead captured yet, or
+  // CoreSwift's own reason).
+  const pushBtn=bodyBox.querySelector('#cs_push');
+  if(pushBtn)pushBtn.onclick=async()=>{
+    if(!confirm('Push the most recently captured lead for this account to CoreSwift now?'))return;
+    pushBtn.disabled=true; statusEl.textContent='Pushing…';
+    const r=await api('/integrations/coreswift/push',{method:'POST',body:'{}'});
+    pushBtn.disabled=false;
+    if(r){
+      const c=(r&&r.contact)||{};
+      statusEl.textContent='Pushed '+(c.name||c.email||'the last captured lead')+' to CoreSwift ('+(r.status||'ok')+').';
+      showMsg(statusEl.textContent);
+    }else{
+      statusEl.textContent='Push failed: '+(LAST_ERR||'request failed');
       showMsg(statusEl.textContent,'error');
     }
   };

@@ -440,7 +440,9 @@
       <li><strong>Templates tab.</strong> The second Library tab opens this app's template library — the same
         <a href="#templates">Templates</a> screen, not a second store. Your plan's templates are pre-provisioned as your
         own editable copies, and the gallery lists what a bigger plan adds, each locked template naming the plan it
-        needs.</li>
+        needs — press <strong>Add to my templates</strong> and the server answers: a plan that includes it adds
+        the copy, and a bigger-plan template answers with the sentence naming the plan you need
+        (<code>POST /api/v1/template-library/{id}/claim</code>).</li>
       </ul>
       <h2 id="surfaces">Surfaces</h2>
       <p>A <strong>Surface</strong> is a named target inside your account — a website, mobile app, chatbot,

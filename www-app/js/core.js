@@ -155,6 +155,10 @@ const API = (() => {
     // really deliver on, and which of the account's own people a step may reach.
     notifyChannels: () => send(base + '/notify/channels', { headers: headers() }).then(handle),
     notifyRecipients: () => send(base + '/notify/recipients', { headers: headers() }).then(handle),
+    // Step-provider resolution (GET /integrations/resolve?step_type=…&provider=…): the server's own
+    // answer to which providers this step type can use and whether the account holds a key for the
+    // one picked. The Builder's Provider picker reads available_providers from here (kanban t_dc2421bc).
+    resolveStepProvider: (stepType, provider) => send(base + '/integrations/resolve?step_type=' + encodeURIComponent(stepType) + (provider ? '&provider=' + encodeURIComponent(provider) : ''), { headers: headers() }).then(handle),
     // GET /api/v1/available-providers -- the catalogue this app actually accepts: every ACTIVE
     // provider with its own name, its `coming_soon` flag and whether it takes a custom base URL.
     // The Provider Keys screen used to keep its own hardcoded list of ten, so five providers the

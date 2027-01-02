@@ -514,7 +514,11 @@ that does not complete is still in front of you. On an installation with neither
       <p>Each account carries one identifier (its slug) and its footer text, an industry, retention days
       and its own Hexomatic key. Users belong to one account with a role of admin or member; the
       platform operator is marked as super admin. Older white-label branding columns and a duplicate
-      slug column were dropped in October 2026 — nothing in the app wrote or rendered them.</p>
+      slug column were dropped in October 2026 — nothing in the app wrote or rendered them. On the
+      Accounts screen a <strong>Retention</strong> button on each row sets that account's own window
+      (<code>PUT /api/v1/admin/accounts/{id}/retention</code>); the global policy (default, minimum and
+      maximum days) is edited in the <strong>Retention policy</strong> card under Admin → Settings
+      (<code>GET|PUT /api/v1/admin/retention</code>).</p>
       <h2 id="admin-settings-retention-and-outbound-providers">Admin settings, retention and outbound providers</h2>
       
       <p>Email credentials are read from the <strong>database only</strong> — there is no environment fallback — and

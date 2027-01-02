@@ -62,6 +62,17 @@ const loadNotifyMeta = async () => {
   if (!S.notifyRecipients) { try { const r = await API.notifyRecipients(); S.notifyRecipients = r.recipients || []; } catch(e){ S.notifyRecipients = []; } }
 };
 
+// Which providers a step type may resolve to — asked of the server (GET /integrations/resolve) so
+// the Provider picker offers the same vocabulary the write path accepts (kanban t_dc2421bc).
+const loadStepResolve = async (stepType, provider) => {
+  const key = stepType + '|' + (provider || '');
+  if (S.stepResolveKey === key || S.stepResolveBusy === key) return;
+  S.stepResolveBusy = key;
+  try { S.stepResolve = await API.resolveStepProvider(stepType, provider || ''); }
+  catch(e){ S.stepResolve = null; }
+  S.stepResolveKey = key; S.stepResolveBusy = null; renderApp();
+};
+
 const openStepModal = (wfId, step) => { loadWidgetCatalog(); loadNotifyMeta(); S.stepValidation = null;
   const c = cfgOf(step);
   // FREE PATH FIRST, LITERALLY (kanban t_f16cf7ef): the first step must be a Data Card, but an
@@ -157,18 +168,23 @@ const StepModal = () => {
         if (!S.providerKeys && !S.loading) loadProviderKeys();
         const connected = connectedProviderSet();
         const picked = d.provider || '';
+        loadStepResolve('ai-action', picked);
+        const rp = (S.stepResolve && S.stepResolveKey === ('ai-action|' + picked)) ? S.stepResolve : null;
+        const avail = (rp && Array.isArray(rp.available_providers) && rp.available_providers.length) ? rp.available_providers : AI_PROVIDER_SLOTS.map(p => p[0]);
+        const provLabel = (k) => ((AI_PROVIDER_SLOTS.filter(p => p[0] === k)[0] || [])[1]) || k;
         return html`
           ${area('Prompt', 'prompt', 'Summarise the incoming lead and draft a reply')}
           <div class="mb-4"><label class="label">Provider</label>
             <select class="input" aria-label="Provider" value=${picked} onChange=${e=>set('provider', e.target.value)}>
               <option value="">Select the provider whose key this step uses…</option>
-              ${AI_PROVIDER_SLOTS.map(p => html`<option key=${p[0]} value=${p[0]}>${p[1]}${connected.has(p[0]) ? ' — key connected' : ' — no key yet'}</option>`)}
+              ${avail.map(k => html`<option key=${k} value=${k}>${provLabel(k)}${connected.has(k) ? ' — key connected' : ' — no key yet'}</option>`)}
             </select>
             ${!picked
               ? html`<div class="text-xs text-gray-500 mt-1">This step must name a provider — the run is refused without one.</div>`
               : (connected.has(picked)
                 ? html`<div class="text-xs text-gray-500 mt-1">Runs on <strong>your ${picked}</strong> key — 0 credits. If it fails, the run shows the provider's own error and status code.</div>`
                 : html`<div class="text-xs text-gray-500 mt-1">No <strong>${picked}</strong> key connected yet — the step will be skipped (with that reason in the run) until you add one under Provider Keys.</div>`)}
+            ${rp && rp.message ? html`<div class="text-xs text-gray-500 mt-1">${rp.message}</div>` : null}
           </div>`;
       }
       // Export is RETIRED (kanban t_02519738). It used to offer CSV / Resend / SendGrid / CoreSwift

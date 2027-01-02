@@ -629,9 +629,9 @@ function content(){
 
   if(t==='dashboard'){
     if(s==='overview')renderDashboardOverview(c);
-    else if(s==='brand-monitor')renderCRUD(c,'brand-monitor','Brand Monitor',['name','query','active'],'/dashboard/brand-monitor',false);
+    else if(s==='brand-monitor')renderCRUD(c,'brand-monitor','Brand Monitor',['name','query','active'],'/dashboard/brand-monitor',false,[{label:'Results',fn:'brandMonitorResults'}]);
     else if(s==='competitor-watch')renderCRUD(c,'competitor-watch','Competitor',['name','url','active'],'/dashboard/competitor-watch',false);
-    else if(s==='prospecting')renderCRUD(c,'prospecting','Prospect',['name','industry','status'],'/dashboard/prospecting',false);
+    else if(s==='prospecting')renderCRUD(c,'prospecting','Prospect',['name','industry','status'],'/dashboard/prospecting',false,[{label:'Results',fn:'prospectingResults'}]);
   }else if(t==='workflows'){
     if(s==='all-workflows')renderCRUD(c,'workflows','Workflow',['name','status','created_at'],'/workflows');
     // kanban t_zz-tickets (instances arm) — measured live 2026-10-14 against this app's own API:
@@ -653,7 +653,7 @@ function content(){
   }else if(t==='crm'){
     if(s==='leads')renderCRUD(c,'leads','Lead',['name','status','source'],'/leads');
   }else if(t==='tags'){
-    if(s==='tags')renderCRUD(c,'tags','Tag',['name','color'],'/tags',null,{label:'Unassign',fn:'unassignTag'});
+    if(s==='tags')renderCRUD(c,'tags','Tag',['name','color'],'/tags',null,[{label:'Assign',fn:'assignTag'},{label:'Unassign',fn:'unassignTag'}]);
     else if(s==='tag-groups')renderCRUD(c,'tag-groups','Tag Group',['name','description'],'/tag-groups',['name','description']);
   }else if(t==='integrations'){
     if(s==='integration-targets')renderIntegrationTargets(c);
@@ -928,8 +928,9 @@ async function renderCRUD(container,key,label,fields,ep,editFields,extraAction,a
     if(ME&&ME.id&&String(rowId(it))===String(ME.id))return false;
     return true;
   };
+  const extras=(extraAction?[].concat(extraAction):[]);
   const tbody=items.map(it=>'<tr>'+cols.map(f=>`<td>${cellVal(f,it[f])}</td>`).join('')+
-    `<td class="text-right">`+(extraAction&&(!extraAction.show||extraAction.show(it))?`<button class="btn btn-sm btn-ghost" data-extra="${escHtml(rowId(it))}">${extraAction.label}</button>`:'')
+    `<td class="text-right">`+extras.filter(a=>!a.show||a.show(it)).map(a=>`<button class="btn btn-sm btn-ghost" data-extra="${escHtml(rowId(it))}" data-extra-fn="${escHtml(a.fn)}">${escHtml(a.label)}</button>`).join('')
     +(canEdit?`<button class="btn btn-sm btn-ghost" data-edit="${escHtml(rowId(it))}">Edit</button>`:'')
     +(canDel(it)?`<button class="btn btn-sm btn-danger" data-del="${escHtml(rowId(it))}">Del</button>`:'')+'</td></tr>').join('');
   list.innerHTML=`<table class="table"><thead><tr>${thead}<th style="width:140px"></th></tr></thead><tbody>${tbody}</tbody></table>`;
@@ -941,7 +942,8 @@ async function renderCRUD(container,key,label,fields,ep,editFields,extraAction,a
   list.querySelectorAll('button[data-del]').forEach(b=>b.onclick=(ev)=>{ev.preventDefault();
     delIt(key,label,EP.del,b.getAttribute('data-del'));});
   if(extraAction)list.querySelectorAll('button[data-extra]').forEach(b=>b.onclick=(ev)=>{ev.preventDefault();
-    window[extraAction.fn](b.getAttribute('data-extra'));});
+    const fn=b.getAttribute('data-extra-fn')||(extraAction.fn||'');
+    window[fn](b.getAttribute('data-extra'));});
   const ab=container.querySelector('#addBtn'); if(ab)ab.onclick=openAdd;
 }
 

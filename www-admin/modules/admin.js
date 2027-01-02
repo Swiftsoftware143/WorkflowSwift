@@ -295,6 +295,13 @@ function renderAdminSettings(c){
    +'<p class="text-xs text-gray-500 mb-3">When an account asks to buy a plan &mdash; from its Plan &amp; Billing screen, or by pressing Upgrade while checkout is not switched on &mdash; the request lands in Plans &rarr; Plan requests. Put your own address here and WorkflowSwift emails you the moment the ask is filed, so you are told about the row you have to move. Leave it empty to send nothing.</p>'
    +'<div class="flex gap-2 items-center flex-wrap"><input id="oa_email" type="email" placeholder="you@yourdomain.com" style="max-width:320px;padding:7px 9px;border:1px solid #d1d5db;border-radius:6px;font-size:13px"><button class="btn btn-primary btn-sm" id="oa_save">Save alert address</button><span id="oa_msg" class="text-xs"></span></div></div>'
    +'<div class="card mt-4"><h2 class="text-xl font-bold mb-4">Platform Settings</h2><div id="sdata"><p class="text-gray-400 text-sm">Loading...</p></div></div>'
+   +'<div class="card mt-4"><h2 class="text-xl font-bold mb-1">Retention policy</h2>'
+   +'<p class="text-xs text-gray-500 mb-3">How long execution data is kept by default, and the floor and ceiling an account override must stay inside. This is the global policy row (GET /admin/retention); an account can still be given its own number on the Accounts screen.</p>'
+   +'<div class="flex gap-3 items-end flex-wrap">'
+   +'<div><label class="block text-xs font-medium text-gray-500 mb-1" for="rt_default">Default days</label><input id="rt_default" type="number" min="1" class="input" style="width:120px"></div>'
+   +'<div><label class="block text-xs font-medium text-gray-500 mb-1" for="rt_min">Minimum days</label><input id="rt_min" type="number" min="1" class="input" style="width:120px"></div>'
+   +'<div><label class="block text-xs font-medium text-gray-500 mb-1" for="rt_max">Maximum days</label><input id="rt_max" type="number" min="1" class="input" style="width:120px"></div>'
+   +'<button class="btn btn-primary btn-sm" id="rt_save">Save retention policy</button><span id="rt_msg" class="text-xs"></span></div></div>'
    +'<div class="card mt-4"><h2 class="text-xl font-bold mb-1">Email Provider</h2>'
    +'<p class="text-xs text-gray-500 mb-4">Pick the transport WorkflowSwift sends with. These credentials live in the database and are read at send time &mdash; no server environment variables are consulted. Save, then send a test to prove it works.</p>'
    +'<div id="eposture" class="mb-3"></div>'
@@ -659,6 +666,27 @@ function renderAdminSettings(c){
     const r=await api('/admin/settings/sms/test',{method:'POST',body:JSON.stringify({to})});
     c.querySelector('#sresult').textContent=r?JSON.stringify(r,null,2):'Request failed.';
   };
+
+  // ── Retention policy (GET|PUT /admin/retention) ───────────────────────────────────────────────
+  // The policy row was served with no screen on any console surface; the operator reads the live
+  // policy here and saves it back. Every retention rule reads this one row.
+  {
+    const g=id=>{const e=c.querySelector('#'+id);return e?e.value:''};
+    api('/admin/retention').then(d=>{
+      const p=(d&&d.policy)||{};
+      const set=(id,v)=>{const e=c.querySelector('#'+id); if(e&&v!=null)e.value=v;};
+      set('rt_default', p.default_days!=null?p.default_days:90);
+      set('rt_min', p.min_days!=null?p.min_days:1);
+      set('rt_max', p.max_days!=null?p.max_days:365);
+    });
+    const rtSave=c.querySelector('#rt_save');
+    if(rtSave)rtSave.onclick=async()=>{
+      const payload={default_days:parseInt(g('rt_default'),10),min_days:parseInt(g('rt_min'),10),max_days:parseInt(g('rt_max'),10)};
+      const r=await api('/admin/retention',{method:'PUT',body:JSON.stringify(payload)});
+      const msg=c.querySelector('#rt_msg');
+      if(msg)msg.textContent=r?(r.message||'Retention policy saved'):('Save failed: '+(LAST_ERR||'request failed'));
+    };
+  }
 }
 
 // The workspace's OWN owner, for the operator lists (kanban t_81a1ba13). GET /admin/accounts
@@ -912,7 +940,7 @@ function renderAdminAccounts(c){
         '<td><span class="badge '+(i.is_active?'bg-green-100 text-green-700':'bg-red-100 text-red-700')+'">'+(i.is_active?'Active':'Inactive')+'</span></td>'+
         '<td class="text-xs">'+lastSignInHtml(i)+'</td>'+
         '<td class="text-xs text-gray-400">'+((i.created_at||'').slice(0,10))+'</td>'+
-        '<td class="text-right">'+(i.user_count===0 && aid ? '<button class="btn btn-sm btn-primary acc-owner" data-acc="'+aid+'" data-name="'+escHtml(String(i.name||''))+'" title="Create the first login for this account and email the details to its owner">Create login</button> ' : '')+(i.owner_credentials_undelivered && aid ? '<button class="btn btn-sm btn-primary acc-resend" data-acc="'+aid+'" data-email="'+escHtml(String(i.owner_email||i.email||''))+'" title="Mint a brand-new password for this account\'s owner and email it">Send login</button> ' : '')+(aid && !i.is_portfolio ? '<button class="btn btn-sm btn-ghost acc-active" data-acc="'+aid+'" data-activate="'+(i.is_active?'0':'1')+'" title="'+(i.is_active?'Suspend this account: every session and every API key for it is refused until you reactivate it. Nothing is deleted and its queued workflow steps stop advancing.':'Reactivate this account: its users and API keys work again, and its queued workflow steps resume.')+'">'+(i.is_active?'Suspend':'Reactivate')+'</button> ' : '')+'<button class="btn btn-sm btn-ghost" onclick="event.preventDefault();startImpersonation(\''+aid+'\')">Impersonate</button></td>'+
+        '<td class="text-right">'+(i.user_count===0 && aid ? '<button class="btn btn-sm btn-primary acc-owner" data-acc="'+aid+'" data-name="'+escHtml(String(i.name||''))+'" title="Create the first login for this account and email the details to its owner">Create login</button> ' : '')+(i.owner_credentials_undelivered && aid ? '<button class="btn btn-sm btn-primary acc-resend" data-acc="'+aid+'" data-email="'+escHtml(String(i.owner_email||i.email||''))+'" title="Mint a brand-new password for this account\'s owner and email it">Send login</button> ' : '')+(aid && !i.is_portfolio ? '<button class="btn btn-sm btn-ghost acc-active" data-acc="'+aid+'" data-activate="'+(i.is_active?'0':'1')+'" title="'+(i.is_active?'Suspend this account: every session and every API key for it is refused until you reactivate it. Nothing is deleted and its queued workflow steps stop advancing.':'Reactivate this account: its users and API keys work again, and its queued workflow steps resume.')+'">'+(i.is_active?'Suspend':'Reactivate')+'</button> ' : '')+(aid ? '<button class="btn btn-sm btn-ghost acc-retention" data-acc="'+aid+'" data-days="'+escHtml(String(i.retention_days==null?'':i.retention_days))+'" title="Set this account\'s own retention window, in days">Retention</button> ' : '')+'<button class="btn btn-sm btn-ghost" onclick="event.preventDefault();startImpersonation(\''+aid+'\')">Impersonate</button></td>'+
       '</tr>'}).join('')+'</tbody></table>';
     const a=el.querySelector('#accAll');
     if(a)a.addEventListener('change',()=>{box().forEach(b=>{b.checked=a.checked});sync()});
@@ -1041,6 +1069,21 @@ function renderAdminAccounts(c){
       b.disabled=false; b.textContent=label;
       if(!r){ showMsg('Could not change the account: '+(LAST_ERR||'the request failed'),'error'); return; }
       showMsg(r.message||(activate?'Account reactivated.':'Account suspended.'),'success');
+      load();
+    }));
+    // PER-ACCOUNT RETENTION (PUT /admin/accounts/{id}/retention) — the override the global policy
+    // lets an operator set. Shows the account's current days and writes the new number; the
+    // server refuses anything below 1 and the sentence comes back verbatim.
+    el.querySelectorAll('button.acc-retention').forEach(b=>b.addEventListener('click', async ()=>{
+      const aid=b.getAttribute('data-acc'); if(!aid) return;
+      const cur=b.getAttribute('data-days')||'';
+      const v=prompt('Retention window for this account, in days:', cur||'90');
+      if(v===null) return;
+      const days=parseInt(String(v).trim(),10);
+      if(!days || days<1){ showMsg('Retention days must be at least 1.','error'); return; }
+      const r=await api('/admin/accounts/'+encodeURIComponent(aid)+'/retention',{method:'PUT',body:JSON.stringify({retention_days:days})});
+      if(!r){ showMsg('Could not change retention: '+(LAST_ERR||'the request failed'),'error'); return; }
+      showMsg(r.message||'Account retention updated.','success');
       load();
     }));
     // The picker: count the probe rows the list actually holds, then tick exactly them.
@@ -1252,7 +1295,7 @@ function renderIndustrySources(c){
   // answered 404 while this panel listed 115 active sources pointing at them; the endpoints exist
   // now, so the panel PROVES it with a live read instead of asking the operator to trust the
   // stored `endpoint` string.
-  const IS_FEEDS=[['market-research','Market research'],['news','News & mentions'],['competitors','Competitors'],['leads','Leads'],['trends','Trends']];
+  const IS_FEEDS=[['market-research','Market research','/satellite/market-research'],['news','News & mentions','/satellite/news'],['competitors','Competitors','/satellite/competitors'],['leads','Leads','/satellite/leads'],['trends','Trends','/satellite/trends']];
   const fbox=document.createElement('div');
   fbox.className='card mt-6';
   fbox.innerHTML='<h2 class="text-xl font-bold mb-1">Feed status</h2>'
@@ -1264,21 +1307,21 @@ function renderIndustrySources(c){
     const el=fbox.querySelector('#isfeeds'), det=fbox.querySelector('#isfeeditems');
     const out=[];
     for(const pair of IS_FEEDS){
-      const slug=pair[0], label=pair[1];
-      const d=await api('/satellite/'+encodeURIComponent(slug));
+      const slug=pair[0], label=pair[1], path=pair[2];
+      const d=await api(path);
       if(d===null){
         out.push('<tr><td>'+escHtml(label)+'</td><td><span class="badge badge-yellow">unavailable</span></td><td class="text-xs text-gray-400">'+escHtml(LAST_ERR||'-')+'</td><td></td></tr>');
         continue;
       }
       const n=(d&&typeof d.count==='number')?d.count:((d&&d.items&&d.items.length)||0);
-      out.push('<tr><td>'+escHtml(label)+'</td><td><span class="badge badge-green">answering</span></td><td>'+n+'</td><td><button class="btn btn-sm" data-feed="'+slug+'" data-label="'+escHtml(label)+'">View</button></td></tr>');
+      out.push('<tr><td>'+escHtml(label)+'</td><td><span class="badge badge-green">answering</span></td><td>'+n+'</td><td><button class="btn btn-sm" data-feed="'+slug+'" data-feed-path="'+escHtml(path)+'" data-label="'+escHtml(label)+'">View</button></td></tr>');
     }
     if(!el)return;
     el.innerHTML='<table class="table"><thead><tr><th>Feed</th><th>Status</th><th>Rows</th><th></th></tr></thead><tbody>'+out.join('')+'</tbody></table>';
     el.querySelectorAll('button[data-feed]').forEach(b=>{
       b.onclick=async()=>{
-        const slug=b.getAttribute('data-feed'), label=b.getAttribute('data-label');
-        const d=await api('/satellite/'+encodeURIComponent(slug));
+        const label=b.getAttribute('data-label');
+        const d=await api(b.getAttribute('data-feed-path'));
         if(d===null){det.innerHTML='<p class="text-sm">'+escHtml(LAST_ERR||'Feed unavailable')+'</p>';return}
         const items=(d&&d.items)||[];
         if(!items.length){det.innerHTML='<p class="text-gray-400 text-sm">'+escHtml(label)+': no rows stored for this account yet.</p>';return}

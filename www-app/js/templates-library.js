@@ -27,6 +27,21 @@ const loadMyTemplates = async () => {
 
 const myTemplatesRefresh = () => { S.myTemplates = null; S.tplLibrary = null; S.myTplOpen = null; loadMyTemplates(); };
 
+// POST /template-library/{id}/claim — the door that SPEAKS the plan gate (kanban t_dc2421bc): an
+// allowed template is (re)provisioned into the account's copies; a bigger-plan template answers
+// 402 with the server's own sentence naming the plan, which the toast shows verbatim.
+const claimLibraryTemplate = async (id, btn) => {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await API.post('/template-library/' + encodeURIComponent(id) + '/claim', {});
+    toast((r && r.message) || 'Added to your templates');
+    myTemplatesRefresh();
+  } catch (e) {
+    toast((e && e.message) || 'Could not add this template', 'err');
+    if (btn) btn.disabled = false;
+  }
+};
+
 const renderMyTemplates = () => {
   const wrap = document.getElementById('my-tpl-wrap');
   if (!wrap) return;
@@ -109,6 +124,7 @@ const renderMyTemplates = () => {
       + '<p class="text-sm text-gray-500 mt-1 mb-2">' + tplEsc(t.description || '') + '</p>'
       + '<div class="mb-3"><span class="chip">' + tplEsc(t.min_tier_name || t.min_tier_slug || 'higher plan') + '</span><span class="chip">' + Number(t.steps_count || 0) + ' steps</span></div>'
       + '<p class="text-sm" style="color:#92400e">' + tplEsc(t.lock_reason || 'This template needs a bigger plan.') + '</p>'
+      + '<button class="btn-outline text-sm mt-2" data-tpl-claim="' + tplEsc(t.id) + '">Add to my templates</button> '
       + '<button class="btn text-sm mt-2" data-tpl-upgrade="1">See plans</button></div>').join('')
     + '</div>') : '';
 
@@ -122,6 +138,7 @@ const renderMyTemplates = () => {
 const wireMyTemplates = (wrap) => {
   wrap.querySelectorAll('[data-my-refresh]').forEach(b => b.addEventListener('click', () => { S.myTplError = null; myTemplatesRefresh(); }));
   wrap.querySelectorAll('[data-tpl-upgrade]').forEach(b => b.addEventListener('click', () => upgradeTemplates()));
+  wrap.querySelectorAll('[data-tpl-claim]').forEach(b => b.addEventListener('click', () => claimLibraryTemplate(b.getAttribute('data-tpl-claim'), b)));
   wrap.querySelectorAll('[data-my-close]').forEach(b => b.addEventListener('click', () => { S.myTplOpen = null; renderMyTemplates(); }));
   wrap.querySelectorAll('[data-my-preview]').forEach(b => b.addEventListener('click', () => { S.myTplOpen = { id: b.getAttribute('data-my-preview'), mode: 'preview' }; renderMyTemplates(); }));
   wrap.querySelectorAll('[data-my-edit]').forEach(b => b.addEventListener('click', () => { S.myTplOpen = { id: b.getAttribute('data-my-edit'), mode: 'edit' }; renderMyTemplates(); }));
