@@ -68,7 +68,7 @@ const loadStepResolve = async (stepType, provider) => {
   const key = stepType + '|' + (provider || '');
   if (S.stepResolveKey === key || S.stepResolveBusy === key) return;
   S.stepResolveBusy = key;
-  try { S.stepResolve = await API.resolveStepProvider(stepType, provider || ''); }
+  try { const r = await API.resolveStepProvider(stepType, provider || ''); S.stepResolve = (r && r.resolution) ? r.resolution : r; }
   catch(e){ S.stepResolve = null; }
   S.stepResolveKey = key; S.stepResolveBusy = null; renderApp();
 };
