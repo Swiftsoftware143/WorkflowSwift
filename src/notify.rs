@@ -310,10 +310,16 @@ pub struct Attempt<'a> {
 /// both the audit trail and the throttle counter, which is why a throttled or refused send can
 /// never be reported as a silent `completed`.
 pub async fn record_attempt(pool: &PgPool, a: Attempt<'_>) {
-    let _ = sqlx::query(
+    let _ = record_attempt_id(pool, a).await;
+}
+
+/// The same insert, answering the new row's id — the completed-send report (ConsentLayer
+/// `POST /v1/send-reports`) keys its `idempotency_key` off this row, one stable key per send.
+pub async fn record_attempt_id(pool: &PgPool, a: Attempt<'_>) -> Option<Uuid> {
+    sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO notify_send_attempts \
          (tenant_id, workflow_id, step_index, channel, recipient, status, detail) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(a.aid)
     .bind(a.workflow_id)
@@ -322,8 +328,9 @@ pub async fn record_attempt(pool: &PgPool, a: Attempt<'_>) {
     .bind(a.recipient)
     .bind(a.status)
     .bind(a.detail)
-    .execute(pool)
-    .await;
+    .fetch_one(pool)
+    .await
+    .ok()
 }
 
 /// The outcome of one `deliver` call. `status` is the SAME vocabulary `notify_send_attempts`
@@ -468,6 +475,7 @@ pub async fn deliver(
             crate::consent_check::Point::Queue,
         )
         .await
+        .block
         {
             let detail = format!("ConsentLayer withheld this {channel} send: {reason}");
             record_attempt(
@@ -573,7 +581,7 @@ pub async fn deliver(
         // must_block (a suppression, or anything the service decided since the queue check) or
         // any error/timeout STOPS the send — fail closed — and the step ends `consent_blocked`;
         // it is not retried.
-        if let Some(reason) = crate::consent_check::gate_notify(
+        let send_gate = crate::consent_check::gate_notify(
             &state.db,
             aid,
             workflow_id,
@@ -582,8 +590,12 @@ pub async fn deliver(
             &addr,
             crate::consent_check::Point::Send,
         )
-        .await
-        {
+        .await;
+        // The Send-point decision id is what the completed-send report is keyed by (card
+        // t_03e01a00 addendum). None when the check could not run — and then the gate blocks
+        // (fail closed) and nothing is sent, so there is nothing to report.
+        let send_decision_id = send_gate.decision_id;
+        if let Some(reason) = send_gate.block {
             let detail = format!("ConsentLayer withheld this {channel} send: {reason}");
             record_attempt(
                 &state.db,
@@ -682,7 +694,7 @@ pub async fn deliver(
                 ("failed".to_string(), e)
             }
         };
-        record_attempt(
+        let attempt_id = record_attempt_id(
             &state.db,
             Attempt {
                 aid,
@@ -695,6 +707,24 @@ pub async fn deliver(
             },
         )
         .await;
+        // Completed-send report (ConsentLayer `POST /v1/send-reports`, card t_03e01a00 addendum):
+        // ONLY once the provider accepted the message. A withheld, failed or skipped send is never
+        // reported. Best-effort and spawned — a failed report never delays or fails the send.
+        if status == "sent" {
+            if let Some(decision_id) = send_decision_id {
+                // A fleet-harness / reserved address is withheld inside `email::send_email` and
+                // answers Ok without any provider call — nothing was sent, so nothing is reported.
+                let withheld_probe = channel == "email"
+                    && crate::security::probe_addr::harness_domain(&addr).is_some();
+                if !withheld_probe {
+                    let key = match attempt_id {
+                        Some(id) => format!("workflowswift:send:{id}"),
+                        None => format!("workflowswift:send:{decision_id}"),
+                    };
+                    crate::consent_check::report_send_spawn(decision_id, key);
+                }
+            }
+        }
         results.push(json!({
             "user_id": r.user_id.to_string(),
             "name": r.name,

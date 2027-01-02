@@ -138,6 +138,10 @@ What you see:
 - When the service says **stop** (someone has opted out, a hard bounce or a complaint is on file, or the check itself could not be completed), the step **stops** right there: nothing is sent, the run ends as `failed`, and **the run does not retry it**. Open the run's **Logs** and the step row says *Held by the shared consent check — nothing was sent*, with the reason.
 - While the service is in its **shadow** stage (the stage it is in today), a refusal that is not a do-not-contact hold is recorded in the panel as *Refused (shadow)* and the message still goes out. A do-not-contact hold — an opt-out, a hard bounce, a complaint — always stops the send, even in shadow.
 
+**Your own opt-outs are passed on.** When someone uses the unsubscribe link in a WorkflowSwift email, or you add an address to the do-not-mail list in the console, that opt-out is handed to the shared consent service as soon as it is saved here, so every sender that asks about that address sees it. A failed hand-off never fails the opt-out — the local do-not-mail list still stands and the miss is written to the app log. Bounces, complaints and unsubscribe reports the email provider sends in are already recorded by the consent service directly, so those are not sent twice.
+
+**Completed sends are reported.** Each message the sender really accepted is reported to the shared consent service against the answer that allowed it, so the service can count sends against allowed decisions. A withheld or failed send is never reported, and a failed report never delays or fails the message.
+
 **If a send was stopped and the person should be reachable again**, the answer lives in the consent records, not in this app. Sign in to the shared consent service console (or ask the platform operator) and record the new instruction against that address: a new opt-in from the person, or a correction. An opt-out stays until the person opts in again; a bounced address stays until a corrected one is recorded. Until that is recorded, the next run is stopped the same way — do not retype the address to get around a hold.
 
 ## Templates

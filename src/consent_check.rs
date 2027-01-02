@@ -27,10 +27,13 @@
 //! The credential is a `system_integration` ConsentLayer credential for source system
 //! `workflowswift`; it lives in the WorkflowSwift environment (`CONSENT_LAYER_URL`,
 //! `CONSENT_LAYER_TOKEN`, optional `CONSENT_LAYER_TIMEOUT_MS`), never in code. WorkflowSwift is a
-//! relay source system — it cannot vouch for consent (`can_grant` false) — so nothing here ever
-//! records a consent or suppression event; the check only asks. Every check from every workspace
-//! is recorded against the mapped consent tenant (`workflowswift:<account uuid>`) until
-//! per-workspace mapping (one credential per workspace) lands.
+//! relay source system — it cannot vouch for consent (`can_grant` false) — so it never records a
+//! GRANT; the same credential also (a) **pushes this app's own local opt-outs** as suppression
+//! events (`POST /v1/suppression-events`, see [`push_suppression`]) so any sender's next check
+//! blocks them, and (b) **reports completed sends** (`POST /v1/send-reports`, see [`report_send`])
+//! once the provider accepted the message. Every check from every workspace is recorded against
+//! the mapped consent tenant (`workflowswift:<account uuid>`) until per-workspace mapping (one
+//! credential per workspace) lands.
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -340,7 +343,7 @@ pub async fn gate_notify(
     channel: &str,
     identifier: &str,
     point: Point,
-) -> Option<String> {
+) -> GateOutcome {
     let kind = match channel {
         "sms" => "phone",
         _ => "email",
@@ -370,10 +373,19 @@ pub async fn gate_notify(
     gate(pool, &req).await
 }
 
+/// What one check handed back to the sender: the refusal sentence ONLY when the decision stops the
+/// send (see [`blocks`]) and the service's `decision_id` (None when the check could not run — there
+/// is nothing to report then). `decision_id` is what the completed-send report keys off.
+#[derive(Debug, Clone)]
+pub struct GateOutcome {
+    pub block: Option<String>,
+    pub decision_id: Option<Uuid>,
+}
+
 /// Run the check, record the answer in `consent_check_log`, and answer the refusal sentence ONLY
 /// when the decision stops the send (see [`blocks`]). A failed log insert is a `tracing::warn!`
 /// and never changes the send.
-pub async fn gate(pool: &PgPool, req: &CheckRequest<'_>) -> Option<String> {
+pub async fn gate(pool: &PgPool, req: &CheckRequest<'_>) -> GateOutcome {
     let decision = run_check(req).await;
     let blocked = blocks(&decision);
 
@@ -394,7 +406,7 @@ pub async fn gate(pool: &PgPool, req: &CheckRequest<'_>) -> Option<String> {
         "consent check"
     );
 
-    if blocked {
+    let block = if blocked {
         Some(
             decision
                 .reason
@@ -404,6 +416,10 @@ pub async fn gate(pool: &PgPool, req: &CheckRequest<'_>) -> Option<String> {
         )
     } else {
         None
+    };
+    GateOutcome {
+        block,
+        decision_id: decision.decision_id,
     }
 }
 
@@ -449,6 +465,249 @@ async fn log_decision(
             "consent_check: failed to log decision: {e}"
         );
     }
+}
+
+// ── sender-side opt-out push: local suppression → ConsentLayer (card t_03e01a00) ────────────────
+
+/// This app's ConsentLayer source system. A pushed event must name the same system its credential
+/// speaks for (mismatch → 403); WorkflowSwift is a RELAY — it may push a suppression, never a grant.
+pub const SOURCE_SYSTEM: &str = "workflowswift";
+
+/// The local source value the Mailgun webhook writes through `compliance::suppress`. Those events
+/// already reach ConsentLayer on the provider feed, so they are NOT pushed again (rule 6).
+pub const PROVIDER_EVENT_SOURCE: &str = "provider_event";
+
+/// At most 2 retries after the first attempt, only on 5xx / `retryable: true`.
+const PUSH_MAX_RETRIES: u32 = 2;
+
+/// One stable idempotency key per local suppression row: a replay of the same opt-out is the SAME
+/// event (`replayed: true`); a fresh row after a lift is a new event. Never derived from the clock.
+pub fn suppression_idempotency_key(address: &str, mail_class: &str, row_id: Uuid) -> String {
+    format!(
+        "{SOURCE_SYSTEM}:suppression:{}:{mail_class}:{row_id}",
+        address.trim().to_ascii_lowercase()
+    )
+}
+
+fn http_client() -> Option<reqwest::Client> {
+    match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(timeout_ms()))
+        .build()
+    {
+        Ok(c) => Some(c),
+        Err(e) => {
+            tracing::warn!("consent layer http client could not be built: {e}");
+            None
+        }
+    }
+}
+
+/// Is a non-2xx answer worth another try? Only 5xx, or a reply that says `retryable: true`.
+fn retryable_status(status: reqwest::StatusCode, body: &str) -> bool {
+    if status.is_server_error() {
+        return true;
+    }
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .map(|v| {
+            v.pointer("/error/retryable")
+                .and_then(|b| b.as_bool())
+                .or_else(|| v.get("retryable").and_then(|b| b.as_bool()))
+                .unwrap_or(false)
+        })
+        .unwrap_or(false)
+}
+
+/// Push ONE local email suppression (an opt-out the person made inside WorkflowSwift: the opt-out
+/// page, the console do-not-mail list, a "remove me" reply) to ConsentLayer as a suppression
+/// event, so any sender's next check blocks it. Purpose is this app's one send class (`service`).
+///
+/// Spawned by `compliance::suppress` AFTER the local row is committed — this never runs in the
+/// request path and a failed push never fails the person's opt-out. Bounded (one POST with a 2 s
+/// timeout, at most 2 retries with backoff on 5xx / `retryable: true`); a 4xx is a bug and logged.
+/// No token or URL in the environment → skipped with a log.
+pub async fn push_suppression(
+    address: &str,
+    mail_class: &str,
+    row_id: Uuid,
+    captured_at: chrono::DateTime<chrono::Utc>,
+) {
+    let address = address.trim().to_ascii_lowercase();
+    let Some(base) = service_url() else {
+        tracing::warn!(
+            address = %address,
+            "consent suppression push skipped: {ENV_URL} is not set"
+        );
+        return;
+    };
+    let Some(token) = credential() else {
+        tracing::warn!(
+            address = %address,
+            "consent suppression push skipped: {ENV_TOKEN} is not set"
+        );
+        return;
+    };
+    let Some(client) = http_client() else {
+        return;
+    };
+
+    let key = suppression_idempotency_key(&address, mail_class, row_id);
+    let body = serde_json::json!({
+        "subject": {"identifier": {"kind": "email", "value": address}},
+        "event": {
+            "channel": "email",
+            "purpose": purpose_for_notify(),
+            "action": "suppressed",
+            "reason": "opt_out",
+            "source": {"system": SOURCE_SYSTEM, "record_id": row_id.to_string()},
+            "captured_at": captured_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            "actor": {"kind": "person", "reference": "notify_list_remove"},
+            "note": "WorkflowSwift opt-out",
+            "idempotency_key": key,
+        }
+    });
+    let url = format!("{base}/v1/suppression-events");
+
+    for attempt in 0..=PUSH_MAX_RETRIES {
+        match client
+            .post(&url)
+            .bearer_auth(&token)
+            .json(&body)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                let status = resp.status();
+                let text = resp.text().await.unwrap_or_default();
+                if status.is_success() {
+                    tracing::info!(
+                        address = %address,
+                        idempotency_key = %key,
+                        "consent suppression pushed"
+                    );
+                    return;
+                }
+                let snippet: String = text.chars().take(240).collect();
+                let retryable = retryable_status(status, &text);
+                if retryable && attempt < PUSH_MAX_RETRIES {
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        400 * (attempt as u64 + 1),
+                    ))
+                    .await;
+                    continue;
+                }
+                if retryable {
+                    tracing::warn!(
+                        address = %address,
+                        status = %status,
+                        body = %snippet,
+                        "consent suppression push failed after retries — the local opt-out still stands"
+                    );
+                } else {
+                    tracing::warn!(
+                        address = %address,
+                        status = %status,
+                        body = %snippet,
+                        "consent suppression push refused (4xx) — sender bug, not retried"
+                    );
+                }
+                return;
+            }
+            Err(e) => {
+                if attempt < PUSH_MAX_RETRIES {
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        400 * (attempt as u64 + 1),
+                    ))
+                    .await;
+                    continue;
+                }
+                tracing::warn!(
+                    address = %address,
+                    error = %e,
+                    "consent suppression push failed — {ENV_URL} unreachable; the local opt-out still stands"
+                );
+                return;
+            }
+        }
+    }
+}
+
+/// Spawn the push so it never sits in the opt-out request path (rule 2).
+pub fn push_suppression_spawn(
+    address: String,
+    mail_class: String,
+    row_id: Uuid,
+    captured_at: chrono::DateTime<chrono::Utc>,
+) {
+    tokio::spawn(async move {
+        push_suppression(&address, &mail_class, row_id, captured_at).await;
+    });
+}
+
+/// Report ONE completed send on the Send-point decision (`POST /v1/send-reports`). Called ONLY
+/// after the provider accepted the message (a withheld, failed or skipped send is never reported)
+/// and always spawned: a failed report never fails, delays or retries the send.
+pub async fn report_send(decision_id: Uuid, idempotency_key: &str) {
+    let Some(base) = service_url() else {
+        tracing::warn!(
+            decision_id = %decision_id,
+            "consent send report skipped: {ENV_URL} is not set"
+        );
+        return;
+    };
+    let Some(token) = credential() else {
+        tracing::warn!(
+            decision_id = %decision_id,
+            "consent send report skipped: {ENV_TOKEN} is not set"
+        );
+        return;
+    };
+    let Some(client) = http_client() else {
+        return;
+    };
+    let body = serde_json::json!({
+        "decision_id": decision_id,
+        "idempotency_key": idempotency_key,
+    });
+    match client
+        .post(format!("{base}/v1/send-reports"))
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            if status.is_success() {
+                tracing::info!(
+                    decision_id = %decision_id,
+                    idempotency_key = %idempotency_key,
+                    "consent send report recorded"
+                );
+            } else {
+                let snippet: String = text.chars().take(240).collect();
+                tracing::warn!(
+                    decision_id = %decision_id,
+                    status = %status,
+                    body = %snippet,
+                    "consent send report refused — the send already succeeded; not retried"
+                );
+            }
+        }
+        Err(e) => tracing::warn!(
+            decision_id = %decision_id,
+            error = %e,
+            "consent send report failed — {ENV_URL} unreachable; the send already succeeded"
+        ),
+    }
+}
+
+/// Spawn the completed-send report so it never delays the send (best-effort).
+pub fn report_send_spawn(decision_id: Uuid, idempotency_key: String) {
+    tokio::spawn(async move {
+        report_send(decision_id, &idempotency_key).await;
+    });
 }
 
 // ── the console read: GET /api/v1/notify/consent-checks ─────────────────────────────────────────
@@ -562,5 +821,23 @@ mod tests {
     #[test]
     fn notify_purpose_is_service() {
         assert_eq!(purpose_for_notify(), "service");
+    }
+
+    #[test]
+    fn suppression_key_is_stable_per_local_row_and_never_the_clock() {
+        let row = Uuid::from_u128(99);
+        let a = suppression_idempotency_key("Probe@Example.invalid", "notification", row);
+        let b = suppression_idempotency_key("probe@example.invalid ", "notification", row);
+        assert_eq!(a, b, "the same local row always yields the same key");
+        assert!(a.starts_with("workflowswift:suppression:"));
+        assert_ne!(
+            a,
+            suppression_idempotency_key(
+                "probe@example.invalid",
+                "notification",
+                Uuid::from_u128(100)
+            ),
+            "a fresh row after a lift is a new event"
+        );
     }
 }

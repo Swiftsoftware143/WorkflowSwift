@@ -183,6 +183,14 @@ pub async fn gate(db: &PgPool, address: &str, mail_class: &str) -> Verdict {
     }
 }
 
+/// The ONE writer of the local do-not-mail list. Every door into an opt-out goes through here
+/// (the public opt-out page, the console do-not-mail list, and the Mailgun events receiver).
+///
+/// After the row is committed it ALSO spawns the ConsentLayer sender-side push (card t_03e01a00)
+/// so the app's own opt-outs reach every sender's check. The provider's own events
+/// (`source = provider_event`) are already recorded by ConsentLayer's Mailgun feed and are NOT
+/// pushed again, and a `transactional`-class row is not a service opt-out. The push is spawned and
+/// bounded — it is never in the request path and can never fail the person's opt-out.
 pub async fn suppress(
     db: &PgPool,
     address: &str,
@@ -190,18 +198,20 @@ pub async fn suppress(
     mail_class: &str,
     source: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    let addr = normalise(address);
+    let (row_id, captured_at): (Uuid, chrono::DateTime<chrono::Utc>) = sqlx::query_as(
         "INSERT INTO email_suppressions (tenant_id, address, mail_class, reason, source)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (tenant_id, address, mail_class)
-         DO UPDATE SET reason = EXCLUDED.reason, source = EXCLUDED.source, updated_at = now()",
+         DO UPDATE SET reason = EXCLUDED.reason, source = EXCLUDED.source, updated_at = now()
+         RETURNING id, created_at",
     )
     .bind(PLATFORM_TENANT)
-    .bind(normalise(address))
+    .bind(&addr)
     .bind(mail_class)
     .bind(reason)
     .bind(source)
-    .execute(db)
+    .fetch_one(db)
     .await?;
 
     if mail_class != TRANSACTIONAL {
@@ -210,7 +220,7 @@ pub async fn suppress(
              VALUES ($1, $2, $3, 'revoked', $4)",
         )
         .bind(PLATFORM_TENANT)
-        .bind(normalise(address))
+        .bind(&addr)
         .bind(if mail_class == "all" {
             BULK
         } else {
@@ -219,6 +229,15 @@ pub async fn suppress(
         .bind(source)
         .execute(db)
         .await;
+    }
+
+    if source != crate::consent_check::PROVIDER_EVENT_SOURCE && mail_class != TRANSACTIONAL {
+        crate::consent_check::push_suppression_spawn(
+            addr,
+            mail_class.to_string(),
+            row_id,
+            captured_at,
+        );
     }
     Ok(())
 }

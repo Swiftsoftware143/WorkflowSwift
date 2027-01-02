@@ -637,6 +637,31 @@ that does not complete is still in front of you. On an installation with neither
         engagements make a person warm). This app asks only on purpose <code>service</code> (a workflow notification to the
         account&rsquo;s own people), which needs consent or a real relationship, so the marketing switches do not change what
         a Notify step asks.</li>
+        <li><strong>Sender-side opt-out pushes</strong> (card t_03e01a00): <code>compliance::suppress</code> &mdash; the
+        ONE writer of <code>email_suppressions</code> (the public opt-out page, the console do-not-mail list and the
+        mail-events receiver all go through it) &mdash; spawns a bounded
+        <code>POST {CONSENT_LAYER_URL}/v1/suppression-events</code> after the row is committed, under the SAME
+        <code>system_integration</code> credential (<code>source.system = workflowswift</code>; WorkflowSwift is a relay, so
+        a suppression pushes and a grant answers 422 <code>source_cannot_vouch</code>). Body: subject email,
+        <code>channel: email</code>, <code>purpose: service</code> (this app&rsquo;s only send class),
+        <code>action: suppressed</code>, <code>reason: opt_out</code>,
+        <code>source.record_id = &lt;email_suppressions row id&gt;</code>, <code>captured_at</code> = the row&rsquo;s
+        <code>created_at</code>, <code>actor: person / notify_list_remove</code>, <code>note: WorkflowSwift opt-out</code>,
+        and <code>idempotency_key = workflowswift:suppression:&lt;address&gt;:&lt;mail_class&gt;:&lt;row id&gt;</code> &mdash;
+        one stable key per local row, never the clock (the same opt-out twice replays as one event; a fresh row after a lift
+        is a new event). A row written by the mail-events receiver (<code>source = provider_event</code>, a Mailgun
+        bounce/complaint/unsubscribed) is NOT pushed &mdash; ConsentLayer&rsquo;s Mailgun feed already records it &mdash;
+        and a <code>transactional</code>-class row is not a service opt-out. At most 2 retries with backoff on 5xx /
+        <code>retryable: true</code>; a 4xx is a bug and is logged; a failed push (<code>tracing::warn</code>) never fails
+        the opt-out. No token or URL in the env &rarr; skipped with a log. A local suppression lift is never pushed (lifts
+        are admin-only with evidence in ConsentLayer). WorkflowSwift has no local SMS opt-out list, so only email opt-outs
+        push.</li>
+        <li><strong>Completed-send reports</strong> (card t_620febe1 addendum): once the provider accepted a message,
+        <code>notify::deliver</code> spawns <code>POST {CONSENT_LAYER_URL}/v1/send-reports</code> with
+        <code>{decision_id: &lt;the Send-point decision id&gt;, idempotency_key: "workflowswift:send:&lt;notify_send_attempts
+        row id&gt;"}</code> (no channel, purpose or correlation_key &mdash; the service copies them from the decision). Only a
+        <code>sent</code> result is reported; a withheld (including harness-domain-withheld), failed, refused or
+        consent-blocked send never is. A failed report is logged and never fails, delays or retries the send.</li>
         <li><strong>Monitoring</strong>: ConsentLayer <code>scripts/monitor.sql</code> rule 5 alerts when one
         <code>correlation_key</code> passes 10 <code>must_block</code> rows &mdash; a sender retrying after being told to stop.
         The step stops on the first denial, so such a row is a loop to fix, not normal traffic.</li>

@@ -248,6 +248,31 @@ own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two ch
   This app asks only on purpose `service` (a workflow notification to the account's own people),
   which needs consent or a real relationship, so the marketing switches do not change what a
   Notify step asks.
+- **Sender-side opt-out pushes** (card t_03e01a00): `compliance::suppress` — the ONE writer of
+  `email_suppressions` (the public opt-out page, the console do-not-mail list and the mail-events
+  receiver all go through it) — spawns a bounded `POST {CONSENT_LAYER_URL}/v1/suppression-events`
+  after the row is committed, under the SAME `system_integration` credential
+  (`source.system = workflowswift`; WorkflowSwift is a relay, so a suppression pushes and a grant
+  answers 422 `source_cannot_vouch`). Body: subject email, `channel: email`, `purpose: service`
+  (this app's only send class), `action: suppressed`, `reason: opt_out`,
+  `source.record_id = <email_suppressions row id>`, `captured_at` = the row's `created_at`,
+  `actor: person / notify_list_remove`, `note: WorkflowSwift opt-out`, and
+  `idempotency_key = workflowswift:suppression:<address>:<mail_class>:<row id>` — one stable key per
+  local row, never the clock (the same opt-out twice replays as one event; a fresh row after a lift
+  is a new event). A row written by the mail-events receiver (`source = provider_event`, a Mailgun
+  bounce/complaint/unsubscribed) is NOT pushed — ConsentLayer's Mailgun feed already records it —
+  and a `transactional`-class row is not a service opt-out. At most 2 retries with backoff on 5xx /
+  `retryable: true`; a 4xx is a bug and is logged; a failed push (`tracing::warn`) never fails the
+  opt-out. No token or URL in the env → skipped with a log. A local suppression lift is never
+  pushed (lifts are admin-only with evidence in ConsentLayer). WorkflowSwift has no local SMS
+  opt-out list, so only email opt-outs push.
+- **Completed-send reports** (card t_620febe1 addendum): once the provider accepted a message,
+  `notify::deliver` spawns `POST {CONSENT_LAYER_URL}/v1/send-reports` with
+  `{decision_id: <the Send-point decision id>, idempotency_key: "workflowswift:send:<notify_send_attempts row id>"}`
+  (no channel, purpose or correlation_key — the service copies them from the decision). Only a
+  `sent` result is reported; a withheld (including harness-domain-withheld), failed, refused or
+  consent-blocked send never is. A failed report is logged and never fails, delays or retries the
+  send.
 - **Monitoring**: ConsentLayer `scripts/monitor.sql` rule 5 alerts when one `correlation_key`
   passes 10 `must_block` rows — a sender retrying after being told to stop. The step stops on the
   first denial, so such a row is a loop to fix, not normal traffic.

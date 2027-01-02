@@ -166,7 +166,15 @@ pub async fn events_webhook(
             ignored += 1;
             continue;
         }
-        match crate::compliance::suppress(pool, &address, reason, "all", "provider_event").await {
+        match crate::compliance::suppress(
+            pool,
+            &address,
+            reason,
+            "all",
+            crate::consent_check::PROVIDER_EVENT_SOURCE,
+        )
+        .await
+        {
             Ok(()) => {
                 recorded += 1;
                 tracing::info!(

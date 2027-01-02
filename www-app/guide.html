@@ -388,6 +388,15 @@
         do-not-contact hold is recorded in the panel as <em>Refused (shadow)</em> and the message still goes out. A
         do-not-contact hold &mdash; an opt-out, a hard bounce, a complaint &mdash; always stops the send, even in shadow.</li>
       </ul>
+      <p><strong>Your own opt-outs are passed on.</strong> When someone uses the unsubscribe link in a WorkflowSwift email, or
+      you add an address to the do-not-mail list in the console, that opt-out is handed to the shared consent service as soon
+      as it is saved here, so every sender that asks about that address sees it. A failed hand-off never fails the opt-out
+      &mdash; the local do-not-mail list still stands and the miss is written to the app log. Bounces, complaints and
+      unsubscribe reports the email provider sends in are already recorded by the consent service directly, so those are not
+      sent twice.</p>
+      <p><strong>Completed sends are reported.</strong> Each message the sender really accepted is reported to the shared
+      consent service against the answer that allowed it, so the service can count sends against allowed decisions. A
+      withheld or failed send is never reported, and a failed report never delays or fails the message.</p>
       <p><strong>If a send was stopped and the person should be reachable again</strong>, the answer lives in the consent
       records, not in this app. Sign in to the shared consent service console (or ask the platform operator) and record
       the new instruction against that address: a new opt-in from the person, or a correction. An opt-out stays until
