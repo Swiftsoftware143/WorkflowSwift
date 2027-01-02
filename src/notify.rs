@@ -721,7 +721,12 @@ pub async fn deliver(
                         Some(id) => format!("workflowswift:send:{id}"),
                         None => format!("workflowswift:send:{decision_id}"),
                     };
-                    crate::consent_check::report_send_spawn(aid, decision_id, key);
+                    crate::consent_check::report_send_spawn(
+                        state.db.clone(),
+                        aid,
+                        decision_id,
+                        key,
+                    );
                 }
             }
         }

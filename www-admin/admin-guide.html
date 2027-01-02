@@ -601,25 +601,34 @@ that does not complete is still in front of you. On an installation with neither
       own: its Notify node POSTs <code>/api/v1/notify/dispatch</code>, which runs the same two checks.</p>
       <ul>
         <li><strong>Tenant mapping</strong>: <code>consent.tenants.external_ref = workflowswift:&lt;account uuid&gt;</code> &mdash; one consent
-        tenant per WorkflowSwift account, <strong>all 8 accounts</strong> (<code>7ea4dbb5&hellip;</code>, <code>f9a64f84&hellip;</code>,
-        <code>3e3a9325&hellip;</code>, <code>3dec3f26&hellip;</code>, <code>98b21edd&hellip;</code>, <code>c63ef5e5&hellip;</code>,
-        <code>95f98a18&hellip;</code>, <code>071173ad&hellip;</code>) plus the app&rsquo;s platform tenant
+        tenant per WorkflowSwift account: the eight accounts that existed when the per-account map was written
+        (<code>7ea4dbb5&hellip;</code>, <code>f9a64f84&hellip;</code>, <code>3e3a9325&hellip;</code>, <code>3dec3f26&hellip;</code>,
+        <code>98b21edd&hellip;</code>, <code>c63ef5e5&hellip;</code>, <code>95f98a18&hellip;</code>, <code>071173ad&hellip;</code>), every
+        account created since (provisioned automatically &mdash; below), and the app&rsquo;s platform tenant
         <code>workflowswift:00000000-0000-0000-0000-000000000001</code> (the app-wide do-not-mail list&rsquo;s tenant).
         Every channel is in <strong>shadow</strong> (shadow before a live sender is connected).</li>
-        <li><strong>Credentials &mdash; one per account</strong> (card t_2db6df2f): each consent tenant has its own
-        <code>system_integration</code> credential (source system <code>workflowswift</code>), held only in the app
-        environment: <code>CONSENT_LAYER_URL</code>, <code>CONSENT_LAYER_TENANTS</code> (a JSON map account uuid &rarr;
+        <li><strong>Credentials &mdash; one per account</strong> (cards t_2db6df2f, t_56b19136): each consent tenant has its own
+        <code>system_integration</code> credential (source system <code>workflowswift</code>). The eight accounts that
+        existed when the map was written are held in the app environment: <code>CONSENT_LAYER_URL</code>,
+        <code>CONSENT_LAYER_TENANTS</code> (a JSON map account uuid &rarr;
         <code>{token, consent_tenant_id, credential_id}</code>), optional <code>CONSENT_LAYER_TIMEOUT_MS</code> (default
         2000 ms) &mdash; never in code. A check presents <strong>the account&rsquo;s own credential</strong>, so its decision
         and every suppression it is judged against live in that account&rsquo;s consent tenant. The retired single
         <code>CONSENT_LAYER_TOKEN</code> (SwiftSoftware&rsquo;s account credential) is no longer read. Rotate per account by
         minting a new credential in ConsentLayer, updating the map entry and redeploying, then revoking the old one.</li>
-        <li><strong>An account with no entry in the map</strong> (a new signup, before its credential is provisioned) uses
-        the <strong>platform tenant&rsquo;s</strong> credential (<code>workflowswift:00000000-&hellip;-000000000001</code>, the
-        tenant that owns the app&rsquo;s one do-not-mail list and already holds the backfilled opt-outs) and logs a WARN
-        naming the account &mdash; never another customer&rsquo;s credential. If even the platform entry is absent the check
-        records an error and the send fails closed. Provision the account&rsquo;s own tenant + credential to stop sharing the
-        platform tenant.</li>
+        <li><strong>A new account is provisioned automatically</strong> (card t_56b19136): the out-of-band job
+        <code>/opt/swift/bin/ws-consent-tenant-provision.py</code> (cron, every 5 minutes) finds every account in neither
+        map and for each one creates its consent tenant <code>workflowswift:&lt;account uuid&gt;</code>, stages all 8 channels
+        in <strong>shadow</strong> (creating a tenant stages no enforcement rows), mints its <code>system_integration</code>
+        credential and writes the account&rsquo;s row &mdash; the token sealed with the app&rsquo;s own envelope &mdash; into the
+        <code>consent_layer_tenants</code> table. The app reads that table itself (<code>credential_for</code>), so a new
+        account&rsquo;s checks land in its own consent tenant with no env edit, no redeploy and no manual step. Idempotent:
+        re-running it changes nothing already provisioned.</li>
+        <li><strong>An account not provisioned yet</strong> (the window between signup and the next provisioning run, at
+        most one 5-minute interval) uses the <strong>platform tenant&rsquo;s</strong> credential
+        (<code>workflowswift:00000000-&hellip;-000000000001</code>, the tenant that owns the app&rsquo;s one do-not-mail list
+        and already holds the backfilled opt-outs) and logs a WARN naming the account &mdash; never another customer&rsquo;s
+        credential. If even the platform entry is absent the check records an error and the send fails closed.</li>
         <li><strong>Relay source system</strong>: WorkflowSwift is a relay (<code>can_grant</code> false) &mdash; it never
         records a consent; a grant answers 422 <code>source_cannot_vouch</code>.</li>
         <li><strong>What each answer does</strong> (one row per check in <code>consent_check_log</code>, shown on the

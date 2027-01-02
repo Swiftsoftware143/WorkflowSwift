@@ -213,26 +213,35 @@ prepared) and again **immediately before the provider call**. The n8n mirror nee
 own: its Notify node POSTs `/api/v1/notify/dispatch`, which runs the same two checks.
 
 - **Tenant mapping**: `consent.tenants.external_ref = workflowswift:<account uuid>` — one consent
-  tenant per WorkflowSwift account, **all 8 accounts** (`7ea4dbb5…`, `f9a64f84…`, `3e3a9325…`,
-  `3dec3f26…`, `98b21edd…`, `c63ef5e5…`, `95f98a18…`, `071173ad…`) plus the app's platform tenant
-  `workflowswift:00000000-0000-0000-0000-000000000001` (the app-wide do-not-mail list's tenant).
-  Every channel is in **shadow** (`approval_reference` names card t_2db6df2f / t_ac939682; shadow
-  before a live sender is connected).
-- **Credentials — one per account** (card t_2db6df2f): each consent tenant has its own
-  `system_integration` credential (source system `workflowswift`), held only in the app
-  environment: `CONSENT_LAYER_URL`, `CONSENT_LAYER_TENANTS` (a JSON map account uuid →
-  `{token, consent_tenant_id, credential_id}`), optional `CONSENT_LAYER_TIMEOUT_MS` (default
-  2000 ms) — never in code. A check presents **the account's own credential**, so its decision and
-  every suppression it is judged against live in that account's consent tenant. The retired single
-  `CONSENT_LAYER_TOKEN` (SwiftSoftware's account credential) is no longer read. Rotate per account
-  by minting a new credential in ConsentLayer, updating the map entry and redeploying, then
-  revoking the old one.
-- **An account with no entry in the map** (a new signup, before its credential is provisioned)
-  uses the **platform tenant's** credential (`workflowswift:00000000-…-000000000001`, the tenant
-  that owns the app's one do-not-mail list and already holds the backfilled opt-outs) and logs a
-  WARN naming the account — never another customer's credential. If even the platform entry is
-  absent the check records an error and the send fails closed. Provision the account's own tenant +
-  credential to stop sharing the platform tenant.
+  tenant per WorkflowSwift account: the eight accounts that existed when the per-account map was
+  written (`7ea4dbb5…`, `f9a64f84…`, `3e3a9325…`, `3dec3f26…`, `98b21edd…`, `c63ef5e5…`,
+  `95f98a18…`, `071173ad…`), every account created since (provisioned automatically — below), and
+  the app's platform tenant `workflowswift:00000000-0000-0000-0000-000000000001` (the app-wide
+  do-not-mail list's tenant). Every channel is in **shadow** (`approval_reference` names card
+  t_2db6df2f / t_ac939682 / t_56b19136; shadow before a live sender is connected).
+- **Credentials — one per account** (cards t_2db6df2f, t_56b19136): each consent tenant has its own
+  `system_integration` credential (source system `workflowswift`). The eight accounts that existed
+  when the map was written are held in the app environment: `CONSENT_LAYER_URL`,
+  `CONSENT_LAYER_TENANTS` (a JSON map account uuid → `{token, consent_tenant_id, credential_id}`),
+  optional `CONSENT_LAYER_TIMEOUT_MS` (default 2000 ms) — never in code. A check presents **the
+  account's own credential**, so its decision and every suppression it is judged against live in
+  that account's consent tenant. The retired single `CONSENT_LAYER_TOKEN` (SwiftSoftware's account
+  credential) is no longer read. Rotate per account by minting a new credential in ConsentLayer,
+  updating the map entry and redeploying, then revoking the old one.
+- **A new account is provisioned automatically** (card t_56b19136): the out-of-band job
+  `/opt/swift/bin/ws-consent-tenant-provision.py` (cron, every 5 minutes) finds every account in
+  neither map and for each one creates its consent tenant `workflowswift:<account uuid>`, stages
+  all 8 channels in **shadow** (creating a tenant stages no enforcement rows), mints its
+  `system_integration` credential and writes the account's row — the token sealed with the app's
+  own envelope — into the `consent_layer_tenants` table. The app reads that table itself
+  (`credential_for`), so a new account's checks land in its own consent tenant with no env edit,
+  no redeploy and no manual step. Idempotent: re-running it changes nothing already provisioned.
+- **An account not provisioned yet** (the window between signup and the next provisioning run, at
+  most one 5-minute interval) uses the **platform tenant's** credential
+  (`workflowswift:00000000-…-000000000001`, the tenant that owns the app's one do-not-mail list
+  and already holds the backfilled opt-outs) and logs a WARN naming the account — never another
+  customer's credential. If even the platform entry is absent the check records an error and the
+  send fails closed.
 - **Relay source system**: WorkflowSwift is a relay (`can_grant` false) — it never records a
   consent; a grant answers 422 `source_cannot_vouch`.
 - **What each answer does** (one row per check in `consent_check_log`, shown on the Instances →

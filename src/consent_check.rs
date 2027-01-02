@@ -28,8 +28,10 @@
 //! `workflowswift`, one per consent tenant `workflowswift:<account uuid>`. They live in the
 //! WorkflowSwift environment: `CONSENT_LAYER_URL`, `CONSENT_LAYER_TENANTS` (a JSON map account
 //! uuid → `{token, consent_tenant_id, credential_id}`), optional `CONSENT_LAYER_TIMEOUT_MS` —
-//! never in code. WorkflowSwift is a relay source system — it cannot vouch for consent
-//! (`can_grant` false) — so it never records a GRANT.
+//! never in code. An account created after that map was written gets its own row in the
+//! `consent_layer_tenants` table instead (the provisioning job writes it, the token sealed), and
+//! [`credential_for`] reads it without needing a restart (t_56b19136). WorkflowSwift is a relay
+//! source system — it cannot vouch for consent (`can_grant` false) — so it never records a GRANT.
 //!
 //! * **A check uses the account's OWN credential** ([`credential_for`]): the decision, and the
 //!   suppressions it is judged against, belong to that account's consent tenant and to no other.
@@ -38,10 +40,10 @@
 //!   platform tenant), and its consent tenant (`workflowswift:0000…0001`) is the one that holds
 //!   the opt-outs backfilled from the old platform tenant. `push_suppression` posts under that tenant so the pushed record
 //!   sits where the app-wide list already lives.
-//! * **An account with no entry (`CONSENT_LAYER_TENANTS` has no row for it)** uses the platform
-//!   tenant's credential and logs a WARN naming the account — never another customer's
-//!   credential, never the retired single SwiftSoftware token. With neither entry present the
-//!   check records an error decision and the send fails closed.
+//! * **An account in neither map (env nor `consent_layer_tenants`)** uses the platform tenant's
+//!   credential and logs a WARN naming the account — the window before the provisioning job has
+//!   run — never another customer's credential, never the retired single SwiftSoftware token.
+//!   With neither entry present the check records an error decision and the send fails closed.
 //! * **A completed-send report** (`POST /v1/send-reports`, see [`report_send`]) goes back with
 //!   the same account credential that made the Send-point decision it reports on.
 
@@ -262,18 +264,87 @@ fn resolve_credential(
     map.get(&platform_key).cloned().map(|c| (c, true))
 }
 
+/// One account's own credential stored in `consent_layer_tenants` (written by the provisioning
+/// job for accounts the env map cannot name — a new account, t_56b19136). `None` when the account
+/// has no active row, or the stored token cannot be opened.
+async fn credential_from_db(pool: &PgPool, tenant_id: Uuid) -> Option<TenantCredential> {
+    let row: Option<(String, String, String)> = match crate::db::tenant_scope(
+        tenant_id,
+        sqlx::query_as(
+            "SELECT consent_tenant_id, credential_id, token_enc \
+               FROM consent_layer_tenants \
+              WHERE tenant_id = $1 AND status = 'active'",
+        )
+        .bind(tenant_id)
+        .fetch_optional(pool),
+    )
+    .await
+    {
+        Ok(row) => row,
+        Err(e) => {
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                error = %e,
+                "consent_layer_tenants read failed — treating this account as unprovisioned"
+            );
+            return None;
+        }
+    };
+    let (consent_tenant_id, credential_id, token_enc) = row?;
+    credential_from_stored(tenant_id, &consent_tenant_id, &credential_id, &token_enc)
+}
+
+/// Open ONE `consent_layer_tenants` row into a usable credential. The token column is sealed
+/// under the account's own tenant scope (`secret_box::open`); an empty or unopenable value is no
+/// credential (the caller falls back to the platform tenant with a WARN, never another account).
+fn credential_from_stored(
+    tenant_id: Uuid,
+    consent_tenant_id: &str,
+    credential_id: &str,
+    token_enc: &str,
+) -> Option<TenantCredential> {
+    let token = crate::secret_box::open(tenant_id, token_enc)
+        .trim()
+        .to_string();
+    if token.is_empty() {
+        tracing::warn!(
+            tenant_id = %tenant_id,
+            credential_id = %credential_id,
+            "consent_layer_tenants row has no openable token — using the platform tenant fallback"
+        );
+        return None;
+    }
+    Some(TenantCredential {
+        token,
+        consent_tenant_id: consent_tenant_id.trim().to_string(),
+        credential_id: credential_id.trim().to_string(),
+    })
+}
+
 /// The credential WorkflowSwift presents for `tenant_id` — an account id for a check, the app's
 /// platform tenant (`compliance::PLATFORM_TENANT`) for the app-wide do-not-mail list.
 ///
-/// An account with no entry of its own falls back to the PLATFORM tenant's credential (the tenant
-/// that owns the app's one do-not-mail list, `workflowswift:00000000-…-000000000001`) and says so
-/// at WARN level naming the account. It never uses another account's credential and never the
-/// retired single SwiftSoftware token. When neither entry is configured the caller records an
-/// error decision and the send fails closed.
-pub fn credential_for(tenant_id: Uuid) -> Option<TenantCredential> {
+/// Resolution order:
+/// 1. the account's OWN entry in the env map `CONSENT_LAYER_TENANTS` (the accounts provisioned
+///    with the map);
+/// 2. its OWN row in `consent_layer_tenants` — the DB map the out-of-band provisioning job writes
+///    for a new account, so a signup needs no env edit and no restart (t_56b19136);
+/// 3. the PLATFORM tenant's credential (the tenant that owns the app's one do-not-mail list,
+///    `workflowswift:00000000-…-000000000001`), logged at WARN naming the account — the window
+///    before provisioning.
+///
+/// It never uses another account's credential and never the retired single SwiftSoftware token.
+/// When none of the three is configured the caller records an error decision and the send fails
+/// closed.
+pub async fn credential_for(pool: &PgPool, tenant_id: Uuid) -> Option<TenantCredential> {
     let map = tenants();
+    if let Some((cred, false)) = resolve_credential(&map, tenant_id) {
+        return Some(cred);
+    }
+    if let Some(cred) = credential_from_db(pool, tenant_id).await {
+        return Some(cred);
+    }
     match resolve_credential(&map, tenant_id) {
-        Some((cred, false)) => Some(cred),
         Some((cred, true)) => {
             tracing::warn!(
                 tenant_id = %tenant_id,
@@ -282,7 +353,7 @@ pub fn credential_for(tenant_id: Uuid) -> Option<TenantCredential> {
             );
             Some(cred)
         }
-        None => None,
+        _ => None,
     }
 }
 
@@ -330,11 +401,11 @@ fn error_decision(error: String) -> CheckDecision {
 
 /// ONE POST, NO RETRY LOOP — a denial is a decision, a retry is a new decision. Errors are never
 /// recorded as allowed.
-pub async fn run_check(req: &CheckRequest<'_>) -> CheckDecision {
+pub async fn run_check(pool: &PgPool, req: &CheckRequest<'_>) -> CheckDecision {
     let Some(base) = service_url() else {
         return error_decision(format!("consent layer not configured ({ENV_URL} unset)"));
     };
-    let Some(cred) = credential_for(req.tenant_id) else {
+    let Some(cred) = credential_for(pool, req.tenant_id).await else {
         return error_decision(format!(
             "consent layer not configured: no credential for this account ({ENV_TENANTS})"
         ));
@@ -491,7 +562,7 @@ pub struct GateOutcome {
 /// when the decision stops the send (see [`blocks`]). A failed log insert is a `tracing::warn!`
 /// and never changes the send.
 pub async fn gate(pool: &PgPool, req: &CheckRequest<'_>) -> GateOutcome {
-    let decision = run_check(req).await;
+    let decision = run_check(pool, req).await;
     let blocked = blocks(&decision);
 
     crate::db::tenant_scope(req.tenant_id, log_decision(pool, req, &decision, blocked)).await;
@@ -637,6 +708,7 @@ fn retryable_status(status: reqwest::StatusCode, body: &str) -> bool {
 /// backfilled from the old platform tenant — is where the pushed event belongs. No URL or no
 /// configured credential → skipped with a log.
 pub async fn push_suppression(
+    pool: &PgPool,
     address: &str,
     mail_class: &str,
     row_id: Uuid,
@@ -650,7 +722,7 @@ pub async fn push_suppression(
         );
         return;
     };
-    let Some(cred) = credential_for(crate::compliance::PLATFORM_TENANT) else {
+    let Some(cred) = credential_for(pool, crate::compliance::PLATFORM_TENANT).await else {
         tracing::warn!(
             address = %address,
             "consent suppression push skipped: no credential for the platform tenant ({ENV_TENANTS})"
@@ -744,13 +816,14 @@ pub async fn push_suppression(
 
 /// Spawn the push so it never sits in the opt-out request path (rule 2).
 pub fn push_suppression_spawn(
+    pool: PgPool,
     address: String,
     mail_class: String,
     row_id: Uuid,
     captured_at: chrono::DateTime<chrono::Utc>,
 ) {
     tokio::spawn(async move {
-        push_suppression(&address, &mail_class, row_id, captured_at).await;
+        push_suppression(&pool, &address, &mail_class, row_id, captured_at).await;
     });
 }
 
@@ -758,7 +831,7 @@ pub fn push_suppression_spawn(
 /// after the provider accepted the message (a withheld, failed or skipped send is never reported)
 /// and always spawned: a failed report never fails, delays or retries the send. Reported with the
 /// credential of the account whose Send-point decision is being reported (`tenant_id`).
-pub async fn report_send(tenant_id: Uuid, decision_id: Uuid, idempotency_key: &str) {
+pub async fn report_send(pool: &PgPool, tenant_id: Uuid, decision_id: Uuid, idempotency_key: &str) {
     let Some(base) = service_url() else {
         tracing::warn!(
             decision_id = %decision_id,
@@ -766,7 +839,7 @@ pub async fn report_send(tenant_id: Uuid, decision_id: Uuid, idempotency_key: &s
         );
         return;
     };
-    let Some(cred) = credential_for(tenant_id) else {
+    let Some(cred) = credential_for(pool, tenant_id).await else {
         tracing::warn!(
             tenant_id = %tenant_id,
             decision_id = %decision_id,
@@ -816,9 +889,14 @@ pub async fn report_send(tenant_id: Uuid, decision_id: Uuid, idempotency_key: &s
 }
 
 /// Spawn the completed-send report so it never delays the send (best-effort).
-pub fn report_send_spawn(tenant_id: Uuid, decision_id: Uuid, idempotency_key: String) {
+pub fn report_send_spawn(
+    pool: PgPool,
+    tenant_id: Uuid,
+    decision_id: Uuid,
+    idempotency_key: String,
+) {
     tokio::spawn(async move {
-        report_send(tenant_id, decision_id, &idempotency_key).await;
+        report_send(&pool, tenant_id, decision_id, &idempotency_key).await;
     });
 }
 
@@ -1023,5 +1101,27 @@ mod tests {
         let only_x = map_of(&[(&x.to_string(), "tok-x")]);
         assert!(resolve_credential(&only_x, unmapped).is_none());
         assert!(resolve_credential(&HashMap::new(), x).is_none());
+    }
+
+    #[test]
+    fn a_consent_layer_tenants_row_opens_only_for_its_own_account() {
+        // A DB row (the provisioning job's map entry, t_56b19136) carries the token sealed under
+        // the account's own tenant scope: it opens here, and a token sealed for ANOTHER account
+        // never does (no credential beats a wrong one).
+        let dek = "ab".repeat(32);
+        std::env::set_var("DATA_ENC_KEY_V9", &dek);
+        let acct = Uuid::from_u128(4242);
+        let other = Uuid::from_u128(4243);
+        let sealed = crate::security::data_key::seal_with(Some(acct), 9, "tok-own").expect("seal");
+        let cred = credential_from_stored(acct, "ct-1", "cred-1", &sealed).expect("open");
+        assert_eq!(cred.token, "tok-own");
+        assert_eq!(cred.consent_tenant_id, "ct-1");
+        assert_eq!(cred.credential_id, "cred-1");
+
+        let foreign =
+            crate::security::data_key::seal_with(Some(other), 9, "tok-other").expect("seal");
+        assert!(credential_from_stored(acct, "ct-1", "cred-1", &foreign).is_none());
+        assert!(credential_from_stored(acct, "ct-1", "cred-1", "").is_none());
+        std::env::remove_var("DATA_ENC_KEY_V9");
     }
 }

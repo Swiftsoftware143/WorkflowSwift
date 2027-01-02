@@ -233,6 +233,7 @@ pub async fn suppress(
 
     if source != crate::consent_check::PROVIDER_EVENT_SOURCE && mail_class != TRANSACTIONAL {
         crate::consent_check::push_suppression_spawn(
+            db.clone(),
             addr,
             mail_class.to_string(),
             row_id,
